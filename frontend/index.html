@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ofrenda</title>
+  <link rel="stylesheet" href="/styles.css">
+
+  <!-- Three.js r160 fijo via importmap -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <!-- Pantalla de carga -->
+  <div id="pantalla-carga" class="pantalla activa">
+    <div class="carga-contenido">
+      <h1 class="titulo-juego">OFRENDA<br><span>El Socavón del Supay</span></h1>
+      <div class="barra-carga-wrap">
+        <div id="barra-carga" class="barra-carga"></div>
+      </div>
+      <p id="carga-mensaje">Cargando…</p>
+    </div>
+  </div>
+
+  <!-- Menú principal -->
+  <div id="pantalla-menu" class="pantalla">
+    <!-- Canvas 3D de fondo animado -->
+    <canvas id="canvas-menu"></canvas>
+    <div class="menu-overlay">
+      <div class="menu-brand">
+        <p class="menu-kicker">CERRO RICO · POTOSÍ</p>
+        <h1 class="titulo-juego menu-titulo">OFRENDA<br><span>El Socavón del Supay</span></h1>
+        <div class="menu-acento"></div>
+      </div>
+      <nav class="menu-nav">
+        <button class="btn-menu btn-menu-pro" id="btn-jugar">⛏ Jugar</button>
+        <button class="btn-menu btn-menu-pro" id="btn-como">📜 ¿Cómo se juega?</button>
+        <button class="btn-menu btn-menu-pro" id="btn-opciones">⚙ Opciones</button>
+        <button class="btn-menu btn-menu-pro" id="btn-acerca">ℹ Acerca del proyecto</button>
+      </nav>
+      <p class="menu-footer-hint">Ponte auriculares. Juega a oscuras. · RL Tabular (Q-Learning &amp; SARSA)</p>
+    </div>
+  </div>
+
+  <!-- Pantalla de partida -->
+  <div id="pantalla-partida" class="pantalla">
+    <canvas id="canvas-juego"></canvas>
+
+    <!-- HUD de juego (minimalista, estilo linterna/papel) -->
+    <div id="hud">
+      <!-- Panel de mineros (actualizado dinámicamente) -->
+      <div id="hud-mineros"></div>
+
+      <!-- Turno -->
+      <div id="hud-turno" class="hud-item">
+        <span id="hud-turno-val">T 0</span>
+      </div>
+
+      <!-- Ofrenda activa: vela que se consume -->
+      <div id="hud-ofrenda" class="hud-item" style="display:none">
+        <span class="icono-vela">🕯</span>
+        <span id="hud-ofrenda-val">0</span> turnos
+      </div>
+    </div>
+
+    <!-- Selector de cámara -->
+    <div id="hud-camaras">
+      <span class="cam-hint">[0] Vista general</span>
+      <span class="cam-hint">[1-4] Minero</span>
+      <span class="cam-hint">[T] Supay</span>
+      <span class="cam-hint">[Tab] Siguiente</span>
+      <span class="cam-hint">[C] Director</span>
+      <span class="cam-hint">[Mouse] Mirar libre</span>
+    </div>
+
+    <!-- Mensajes de evento -->
+    <div id="hud-eventos"></div>
+
+    <!-- Viñeta de terror (overlay rojo semitransparente) -->
+    <div id="vineta"></div>
+
+    <!-- Pausa: pantalla separada que se muestra sobre la partida -->
+  </div>
+
+  <!-- Pantalla de pausa (se superpone a pantalla-partida) -->
+  <div id="pantalla-pausa" class="pantalla">
+    <div class="pausa-panel">
+      <h2>— PAUSA —</h2>
+      <button class="btn-menu" id="btn-reanudar">▶ Continuar</button>
+      <button class="btn-menu" id="btn-reiniciar">↺ Nueva expedición</button>
+      <button class="btn-menu" id="btn-opciones-pausa">⚙ Opciones</button>
+      <button class="btn-menu" id="btn-salir-pausa">← Menú principal</button>
+    </div>
+  </div>
+
+  <!-- Pantalla de informe final -->
+  <div id="pantalla-informe" class="pantalla">
+    <div class="informe-panel">
+      <h2 id="inf-titulo">Informe de la Expedición</h2>
+      <p id="informe-resultado" class="informe-resultado"></p>
+      <p id="informe-turnos" class="informe-turnos"></p>
+      <!-- Tabla detallada por minero (rellenada dinámicamente) -->
+      <div id="inf-detalle" class="inf-detalle"></div>
+      <div id="inf-contenido"></div>
+      <div class="informe-botones">
+        <button class="btn-menu" id="btn-repetir">↺ Repetir</button>
+        <button class="btn-menu" id="btn-cambiar-modo" data-volver="pantalla-modos">🎮 Cambiar modo</button>
+        <button class="btn-menu" id="btn-volver-menu">← Menú</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pantalla ¿Cómo se juega? -->
+  <div id="pantalla-como" class="pantalla">
+    <div class="como-panel">
+      <h2>¿Cómo se juega?</h2>
+      <div class="como-contenido">
+        <section>
+          <h3>⛏ Objetivo</h3>
+          <p>Lidera una cuadrilla de mineros IA en las profundidades de Cerro Rico.
+          Extrae plata y oro, ofrenda al <strong>Tío</strong> para sobrevivir y escapa
+          con el mayor botín en Bs antes de que se acabe la batería o El Tío te atrape.</p>
+        </section>
+        <section>
+          <h3>⚖ La Avaricia</h3>
+          <p>Cada veta que cargas aumenta tu peso. Con carga 3, te mueves <strong>tres
+          veces más lento</strong> y El Tío te escucha desde lejos. Suelta la carga si
+          estás en peligro (perdiendo el botín).</p>
+        </section>
+        <section>
+          <h3>🕯 La Ch'alla y los Altares</h3>
+          <p>Acércate a un altar iluminado con velas y ofrenda (tecla <kbd>E</kbd>). El Supay se apacigua
+          durante <strong>15 turnos</strong>: no puede embestir y su alcance se reduce a la mitad.
+          <strong>¡Cuidado!</strong> Si pasan muchos turnos sin ninguna ofrenda, el Supay se ofende y
+          caza por toda la mina. La salida está en el extremo opuesto al punto de entrada.</p>
+        </section>
+        <section>
+          <h3>🔴 El Supay (El Tío)</h3>
+          <p>El demonio patrulla el socavón buscando mineros con linterna encendida o carga ruidosa.
+          Si se ofende por falta de ofrenda, recorre toda la mina para acorralar a la cuadrilla.</p>
+        </section>
+        <section>
+          <h3>🎮 Modos</h3>
+          <ul>
+            <li><strong>Observar la cuadrilla:</strong> ve cómo decide la IA con cámaras libres.</li>
+            <li><strong>Entrar a la mina:</strong> tú como Minero 1, la IA controla los demás.</li>
+            <li><strong>Supay:</strong> tú eres el demonio cazando libremente por toda la mina.</li>
+            <li><strong>Duelo de cerebros:</strong> Q-Learning vs SARSA en el mismo socavón.</li>
+          </ul>
+        </section>
+        <section>
+          <h3>⌨ Controles (Entrar a la mina)</h3>
+          <table class="tabla-controles">
+            <tr><td><kbd>Mouse</kbd></td><td>Mirar libremente 360° (clic en el mapa o arrastrar)</td></tr>
+            <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Moverse en la dirección de la cámara</td></tr>
+            <tr><td><kbd>F</kbd></td><td>Apagar / encender linterna</td></tr>
+            <tr><td><kbd>E</kbd></td><td>Ofrendar en un altar cercano</td></tr>
+            <tr><td><kbd>Q</kbd></td><td>Soltar carga</td></tr>
+            <tr><td><kbd>Espacio</kbd></td><td>Esperar un turno</td></tr>
+            <tr><td><kbd>Esc</kbd></td><td>Pausa / liberar puntero</td></tr>
+          </table>
+        </section>
+        <section>
+          <h3>👹 Controles (Modo Supay)</h3>
+          <table class="tabla-controles">
+            <tr><td><kbd>Mouse</kbd></td><td>Mirar libremente 360°</td></tr>
+            <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Moverse libremente por toda la mina</td></tr>
+            <tr><td><kbd>Shift</kbd></td><td>Embestida (avanza 2 casillas hacia donde miras)</td></tr>
+            <tr><td><kbd>R</kbd></td><td>Rugido (revela y aturde mineros cercanos)</td></tr>
+            <tr><td><kbd>G</kbd></td><td>Oscuridad (apaga linternas en radio 5)</td></tr>
+            <tr><td><kbd>Esc</kbd></td><td>Pausa</td></tr>
+          </table>
+        </section>
+        <section>
+          <h3>📷 Cámaras (todos los modos)</h3>
+          <table class="tabla-controles">
+            <tr><td><kbd>0</kbd></td><td>Vista panorámica (orbital)</td></tr>
+            <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>Primera persona de cada minero</td></tr>
+            <tr><td><kbd>T</kbd></td><td>Primera persona de El Tío</td></tr>
+            <tr><td><kbd>Tab</kbd></td><td>Siguiente cámara</td></tr>
+            <tr><td><kbd>C</kbd></td><td>Director automático</td></tr>
+            <tr><td><kbd>+</kbd> / <kbd>-</kbd></td><td>Velocidad de simulación (modo observador)</td></tr>
+          </table>
+        </section>
+        <section>
+          <h3>🤖 La inteligencia artificial</h3>
+          <p>Los mineros aprenden con <strong>Aprendizaje por Refuerzo tabular</strong>
+          (Q-Learning y SARSA). Cada uno elige sus acciones según una tabla Q entrenada
+          en miles de expediciones simuladas. No siguen reglas fijas: aprenden qué
+          conviene en cada situación — y cometen errores como lo haría un humano
+          aprendiendo.</p>
+        </section>
+      </div>
+      <button class="btn-menu" data-volver="pantalla-menu" id="btn-volver-como">← Volver</button>
+    </div>
+  </div>
+
+  <!-- Pantalla de selección de modo -->
+  <div id="pantalla-modos" class="pantalla">
+    <div class="modos-panel">
+      <h2>Selecciona el Modo</h2>
+      <div class="modos-grid">
+        <div class="modo-card" data-modo="observer">
+          <div class="modo-icono">👁</div>
+          <h3>Observar la Cuadrilla</h3>
+          <p>Solo agentes IA. Cambia de cámara libremente.</p>
+        </div>
+        <div class="modo-card" data-modo="human">
+          <div class="modo-icono">⛏</div>
+          <h3>Entrar a la Mina</h3>
+          <p>Tú como Minero 1 con la IA como compañeros.</p>
+        </div>
+        <div class="modo-card" data-modo="tio">
+          <div class="modo-icono">👹</div>
+          <h3>Supay</h3>
+          <p>Primera persona del Supay. Muévete libremente y atrapa a la cuadrilla.</p>
+        </div>
+        <div class="modo-card" data-modo="duel">
+          <div class="modo-icono">⚔</div>
+          <h3>Duelo de Cerebros</h3>
+          <p>Q-Learning vs SARSA. 4 mineros, 2 cuadrillas. Gana el que reúna más Bs.</p>
+        </div>
+        <div class="modo-card" data-modo="replay">
+          <div class="modo-icono">🎬</div>
+          <h3>Replay de Expedición</h3>
+          <p>Revive expediciones guardadas en bitácora con cámaras libres.</p>
+        </div>
+      </div>
+      <div class="modos-config">
+        <label>Modo:
+          <select id="sel-modo">
+            <option value="observer">Observar</option>
+            <option value="human">Entrar a la mina (Humano)</option>
+            <option value="tio">👹 Supay</option>
+            <option value="duel">⚔ Duelo de Cerebros</option>
+            <option value="replay">🎬 Replay</option>
+          </select>
+        </label>
+        <!-- Cerebro único (modos A/B/C) -->
+        <label id="lbl-brain-a">Cerebro:
+          <select id="sel-brain"></select>
+        </label>
+        <!-- Cerebros de duelo (solo visibles en modo D) -->
+        <div id="duel-config" style="display:none">
+          <label>Cuadrilla A <span class="duel-tag duel-a">■</span>:
+            <select id="sel-brain-a2"></select>
+          </label>
+          <label>Cuadrilla B <span class="duel-tag duel-b">■</span>:
+            <select id="sel-brain-b"></select>
+          </label>
+          <p class="duel-info">4 mineros · 2 cuadrillas · misma mina · mismo Tío</p>
+        </div>
+        <!-- Selector de replay (solo visible en modo replay) -->
+        <div id="replay-config" style="display:none">
+          <label>Expedición grabada:
+            <select id="sel-replay"></select>
+          </label>
+          <p class="duel-info">Cámaras 0, 1–4, T, Tab, C · Velocidad + / - · Pausa Esc</p>
+        </div>
+        <label id="lbl-mineros">Mineros:
+          <select id="sel-mineros">
+            <option value="1">1 minero</option>
+            <option value="2">2 mineros</option>
+            <option value="3" selected>3 mineros</option>
+          </select>
+        </label>
+        <label>Semilla:
+          <input id="inp-seed" type="number" value="42" min="0" max="99999">
+        </label>
+        <label>ε exploración:
+          <input id="inp-epsilon" type="number" value="0.05" min="0" max="1" step="0.01">
+        </label>
+      </div>
+      <div class="modos-botones">
+        <button class="btn-menu" id="btn-iniciar">▶ Iniciar expedición</button>
+        <button class="btn-menu" data-volver="pantalla-menu" id="btn-volver-modos">← Volver</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pantalla de opciones -->
+  <div id="pantalla-opciones" class="pantalla">
+    <div class="como-panel opciones-panel">
+      <h2>⚙ Opciones</h2>
+      <div class="opciones-contenido">
+        <section>
+          <h3>🖥 Calidad gráfica</h3>
+          <div class="preset-grid">
+            <button class="btn-preset" data-preset="baja">Baja<br><small>Integrada / laptop</small></button>
+            <button class="btn-preset activo" data-preset="media">Media<br><small>Recomendado</small></button>
+            <button class="btn-preset" data-preset="alta">Alta<br><small>GPU dedicada</small></button>
+          </div>
+        </section>
+        <section>
+          <h3>📳 Efectos de susto (accesibilidad)</h3>
+          <label class="opcion-row">
+            <span>Sacudida de cámara</span>
+            <input type="range" id="opt-sacudida" min="0" max="2" step="0.1" value="1">
+            <span id="opt-sacudida-val">×1.0</span>
+          </label>
+          <label class="opcion-row">
+            <span>Parpadeo de linternas</span>
+            <input type="checkbox" id="opt-parpadeo" checked>
+          </label>
+          <label class="opcion-row">
+            <span>Viñeta de terror</span>
+            <input type="checkbox" id="opt-vineta" checked>
+          </label>
+        </section>
+        <section>
+          <h3>⏱ Velocidad del juego</h3>
+          <label class="opcion-row">
+            <span>Tick base (ms)</span>
+            <input type="range" id="opt-tick" min="300" max="700" step="50" value="450">
+            <span id="opt-tick-val">450 ms</span>
+          </label>
+        </section>
+      </div>
+      <button class="btn-menu" id="btn-volver-opciones" data-volver="pantalla-menu">← Volver</button>
+    </div>
+  </div>
+
+  <!-- Punto de entrada ES modules -->
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

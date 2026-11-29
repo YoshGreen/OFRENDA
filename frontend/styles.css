@@ -1,0 +1,617 @@
+/* styles.css — El Tío de la Mina */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --negro:    #000000;
+  --roca-osc: #1a1714;
+  --roca-med: #2b2520;
+  --madera:   #3b2a1a;
+  --peligro:  #FF1E1E;
+  --oro:      #FFD700;
+  --plata:    #C8D6E5;
+  --altar:    #FF8C00;
+  --bocamina: #88CCFF;
+  --hud-bg:   rgba(0,0,0,0.65);
+  --fuente:   'Courier New', Courier, monospace;
+}
+
+html, body {
+  width: 100%; height: 100%;
+  background: var(--negro);
+  color: #ddd;
+  font-family: var(--fuente);
+  overflow: hidden;
+  user-select: none;
+}
+
+/* ── Pantallas ─────────────────────────────────────────────── */
+.pantalla {
+  position: fixed; inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+.pantalla.activa { display: flex; }
+
+/* ── Pantalla de carga ─────────────────────────────────────── */
+#pantalla-carga {
+  background: var(--negro);
+  flex-direction: column;
+  gap: 24px;
+}
+.carga-contenido {
+  display: flex; flex-direction: column;
+  align-items: center; gap: 20px;
+}
+.barra-carga-wrap {
+  width: 320px; height: 6px;
+  background: #222; border-radius: 3px; overflow: hidden;
+}
+.barra-carga {
+  height: 100%; width: 0%;
+  background: var(--altar);
+  transition: width 0.3s ease;
+}
+#carga-msg, #carga-mensaje { color: #888; font-size: 0.8rem; letter-spacing: 1px; }
+
+/* ── Título del juego ──────────────────────────────────────── */
+.titulo-juego {
+  font-size: clamp(2rem, 6vw, 4rem);
+  font-weight: 900;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  color: #eee;
+  text-shadow: 0 0 20px var(--altar), 0 0 60px rgba(255,140,0,0.3);
+  line-height: 1.1;
+  text-align: center;
+}
+.titulo-juego span {
+  color: var(--altar);
+  display: block;
+  font-size: 0.6em;
+  letter-spacing: 8px;
+}
+
+/* ── Menú principal (layout editorial izquierdo sobre escena 3D) ─ */
+#pantalla-menu {
+  background: transparent;
+  justify-content: flex-start;
+  align-items: stretch;
+}
+#canvas-menu {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  z-index: 0;
+}
+.menu-overlay {
+  position: relative; z-index: 1;
+  display: flex; flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 32px;
+  width: min(460px, 92vw);
+  height: 100%;
+  padding: 48px 44px;
+  background: linear-gradient(90deg, rgba(6,4,3,0.92) 0%, rgba(6,4,3,0.68) 72%, transparent 100%);
+}
+.menu-brand {
+  display: flex; flex-direction: column; gap: 6px;
+}
+.menu-kicker {
+  font-size: 0.68rem;
+  letter-spacing: 5px;
+  color: #9e8368;
+  text-transform: uppercase;
+}
+.menu-titulo {
+  text-align: left;
+  font-size: clamp(2.4rem, 5vw, 3.8rem);
+  letter-spacing: 6px;
+  text-shadow: 0 2px 24px rgba(255, 140, 0, 0.35);
+}
+.menu-titulo span {
+  font-size: 0.34em;
+  letter-spacing: 5px;
+  margin-top: 4px;
+}
+.menu-acento {
+  width: 64px; height: 3px;
+  background: var(--altar);
+  margin-top: 8px;
+  box-shadow: 0 0 12px var(--altar);
+}
+.menu-nav {
+  display: flex; flex-direction: column;
+  gap: 8px; width: 100%; max-width: 310px;
+}
+.btn-menu-pro {
+  background: rgba(18, 12, 8, 0.45);
+  border: none;
+  border-left: 2px solid rgba(255, 140, 0, 0.25);
+  padding: 11px 18px;
+  font-size: 0.96rem;
+  letter-spacing: 2px;
+  color: #cfc5b8;
+  transition: all 0.18s ease;
+}
+.btn-menu-pro:hover {
+  background: rgba(255, 140, 0, 0.14);
+  border-left: 3px solid var(--altar);
+  color: #fff3e0;
+  padding-left: 24px;
+  transform: none;
+}
+.menu-footer-hint {
+  position: absolute;
+  bottom: 22px; left: 44px;
+  font-size: 0.68rem;
+  letter-spacing: 1px;
+  color: #6b5e52;
+}
+
+/* ── Botones de menú ───────────────────────────────────────── */
+.btn-menu {
+  background: rgba(30,20,10,0.85);
+  color: #ddd;
+  border: 1px solid var(--madera);
+  padding: 12px 24px;
+  font-family: var(--fuente);
+  font-size: 1rem;
+  letter-spacing: 2px;
+  cursor: pointer;
+  transition: all 0.15s;
+  text-align: left;
+  width: 100%;
+}
+.btn-menu:hover {
+  background: var(--madera);
+  color: var(--altar);
+  border-color: var(--altar);
+  transform: translateX(4px);
+}
+.btn-menu:active { transform: translateX(2px); opacity: 0.8; }
+
+/* ── Pantalla de partida ───────────────────────────────────── */
+/*
+ * IMPORTANTE: NO sobreescribir position de .pantalla aquí.
+ * .pantalla ya define position:fixed; inset:0 → ocupa todo el viewport.
+ * Si se pone position:relative sin width/height explícitos el contenedor
+ * colapsa a 0 px porque sus hijos (canvas, hud) son position:absolute.
+ */
+#pantalla-partida {
+  background: var(--negro);
+  /* Hereda position:fixed; inset:0 de .pantalla → 100vw × 100vh */
+}
+#canvas-partida, #canvas-juego {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  display: block;
+}
+
+/* ── HUD ───────────────────────────────────────────────────── */
+#hud {
+  position: absolute;
+  bottom: 20px; left: 20px;
+  display: flex; flex-direction: column;
+  gap: 6px;
+  background: var(--hud-bg);
+  border: 1px solid rgba(255,140,0,0.3);
+  padding: 10px 14px;
+  border-radius: 2px;
+  font-size: 0.8rem;
+  color: #bbb;
+  pointer-events: none;
+  min-width: 160px;
+}
+.hud-label { color: #888; font-size: 0.65rem; letter-spacing: 1px; }
+.hud-barra-wrap {
+  width: 120px; height: 5px;
+  background: #222; border-radius: 2px; overflow: hidden;
+  margin-top: 2px;
+}
+.hud-barra {
+  height: 100%; width: 100%;
+  background: var(--bocamina);
+  transition: width 0.3s, background 0.3s;
+}
+.hud-barra.peligro { background: var(--peligro); }
+#hud-turno, #hud-score { color: #aaa; font-size: 0.75rem; }
+#hud-turno-val { color: #ccc; }
+#hud-score-val { color: var(--oro); }
+#hud-ofrenda { display: flex; align-items: center; gap: 6px; }
+#hud-ofrenda.oculto { display: none; }
+.icono-vela { font-size: 1rem; }
+#hud-ofrenda-val { color: var(--altar); }
+
+/* Selector de cámara */
+#hud-camaras {
+  position: absolute;
+  top: 12px; left: 50%;
+  transform: translateX(-50%);
+  display: flex; gap: 10px;
+  background: var(--hud-bg);
+  padding: 5px 12px;
+  border-radius: 2px;
+  pointer-events: none;
+}
+.cam-hint { font-size: 0.65rem; color: #666; letter-spacing: 1px; }
+
+/* Mensajes de evento (lateral izquierdo para no obstruir la vista central) */
+#hud-eventos {
+  position: absolute;
+  top: 60px; left: 20px;
+  display: flex; flex-direction: column;
+  align-items: flex-start; gap: 6px;
+  max-width: 280px;
+  pointer-events: none;
+  z-index: 10;
+}
+.evento-msg {
+  background: rgba(0,0,0,0.8);
+  border: 1px solid var(--altar);
+  color: var(--altar);
+  padding: 4px 12px;
+  font-size: 0.75rem;
+  letter-spacing: 1px;
+  animation: fadeout 2.5s forwards;
+}
+@keyframes fadeout {
+  0%  { opacity: 1; transform: translateY(0); }
+  70% { opacity: 1; }
+  100%{ opacity: 0; transform: translateY(-12px); }
+}
+
+/* ── Pausa ─────────────────────────────────────────────────── */
+#overlay-pausa {
+  position: absolute; inset: 0;
+  background: rgba(0,0,0,0.75);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 20;
+}
+#overlay-pausa.oculto { display: none; }
+.pausa-panel {
+  display: flex; flex-direction: column;
+  gap: 16px; align-items: center;
+  padding: 32px 48px;
+  background: rgba(10,8,6,0.95);
+  border: 1px solid var(--altar);
+  min-width: 280px;
+}
+.pausa-panel h2 {
+  color: var(--altar); letter-spacing: 4px; margin-bottom: 8px;
+}
+
+/* ── Informe final ─────────────────────────────────────────── */
+#pantalla-informe { background: rgba(0,0,0,0.9); }
+.informe-panel {
+  max-width: 600px; width: 90%;
+  background: rgba(10,8,6,0.98);
+  border: 1px solid var(--altar);
+  padding: 32px; display: flex;
+  flex-direction: column; gap: 20px;
+}
+#inf-titulo {
+  color: var(--altar); font-size: 1.3rem;
+  letter-spacing: 3px; text-align: center;
+}
+#inf-contenido { font-size: 0.85rem; line-height: 1.8; }
+.informe-botones {
+  display: flex; gap: 12px; justify-content: center;
+}
+.informe-botones .btn-menu { width: auto; }
+
+/* ── ¿Cómo se juega? ───────────────────────────────────────── */
+#pantalla-como { background: rgba(0,0,0,0.92); overflow-y: auto; }
+.como-panel {
+  max-width: 700px; width: 90%;
+  padding: 32px;
+  display: flex; flex-direction: column; gap: 16px;
+  margin: auto;
+}
+.como-panel h2 {
+  color: var(--altar); font-size: 1.3rem;
+  letter-spacing: 3px; text-align: center;
+}
+.como-contenido { display: flex; flex-direction: column; gap: 16px; }
+.como-contenido section h3 {
+  color: var(--bocamina); font-size: 0.9rem;
+  letter-spacing: 2px; margin-bottom: 6px;
+}
+.como-contenido p, .como-contenido li { font-size: 0.82rem; line-height: 1.7; color: #bbb; }
+.como-contenido ul { padding-left: 20px; }
+kbd {
+  background: #333; border: 1px solid #555;
+  padding: 1px 5px; border-radius: 2px;
+  font-family: var(--fuente); font-size: 0.75rem;
+}
+.tabla-controles { width: 100%; font-size: 0.8rem; }
+.tabla-controles td { padding: 3px 10px; }
+.tabla-controles td:first-child { color: var(--bocamina); }
+
+/* ── Selección de modo ─────────────────────────────────────── */
+#pantalla-modos {
+  background: rgba(0,0,0,0.9);
+  overflow-y: auto;
+  padding: 20px 16px;
+}
+.modos-panel {
+  max-width: 1080px; width: 100%;
+  margin: auto;
+  padding: 16px 20px;
+  display: flex; flex-direction: column; gap: 18px;
+  align-items: center;
+}
+.modos-panel h2 {
+  color: var(--altar); letter-spacing: 3px; font-size: 1.25rem;
+  text-align: center;
+}
+.modos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+  width: 100%;
+}
+.modo-card {
+  background: rgba(30,20,10,0.8);
+  border: 1px solid #444;
+  padding: 16px 14px;
+  width: 100%;
+  display: flex; flex-direction: column; gap: 8px;
+  align-items: center; text-align: center;
+  cursor: pointer; transition: all 0.15s;
+}
+.modo-card:hover {
+  border-color: var(--altar);
+  background: rgba(60,42,26,0.9);
+  transform: translateY(-3px);
+}
+.modo-card.seleccionado { border-color: var(--altar); background: rgba(60,42,26,0.9); }
+.modo-icono { font-size: 1.85rem; }
+.modo-card h3 { font-size: 0.85rem; letter-spacing: 1px; color: #ddd; }
+.modo-card p  { font-size: 0.72rem; color: #888; line-height: 1.35; }
+.modos-config {
+  display: flex; gap: 14px; flex-wrap: wrap;
+  justify-content: center; align-items: flex-end;
+  width: 100%;
+}
+.modos-config label {
+  display: flex; flex-direction: column; gap: 4px;
+  font-size: 0.75rem; color: #888;
+  min-width: 0;
+}
+.modos-config select, .modos-config input {
+  background: #1a1714; color: #ddd;
+  border: 1px solid #444; padding: 6px 10px;
+  font-family: var(--fuente); font-size: 0.8rem;
+  max-width: 100%; min-width: 0;
+  text-overflow: ellipsis;
+}
+#duel-config, #replay-config {
+  max-width: 100%; box-sizing: border-box;
+}
+.modos-botones {
+  display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;
+}
+.modos-botones .btn-menu { width: auto; }
+
+@media (max-width: 640px) {
+  .modos-panel { padding: 12px 8px; gap: 14px; }
+  .modos-grid { grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; }
+  .modos-config { flex-direction: column; align-items: stretch; }
+  .modos-config label,
+  .modos-config select,
+  .modos-config input,
+  #duel-config,
+  #replay-config { width: 100%; }
+}
+
+/* ── Canvas de juego ───────────────────────────────────────── */
+#canvas-juego {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  display: block;
+}
+
+/* ── HUD mineros (panel dinámico) ──────────────────────────── */
+#hud-mineros {
+  display: flex; flex-direction: column; gap: 4px;
+}
+.hud-minero {
+  display: flex; gap: 8px; align-items: center;
+  font-size: 0.75rem; color: #ccc;
+  padding: 2px 0;
+  border-bottom: 1px solid rgba(255,140,0,0.1);
+}
+.hud-minero:last-child { border-bottom: none; }
+.hud-item { color: #aaa; font-size: 0.75rem; }
+
+/* ── Pantalla de pausa (pantalla completa) ─────────────────── */
+#pantalla-pausa {
+  background: rgba(0,0,0,0.80);
+  z-index: 30;
+}
+
+/* ── Informe final ─────────────────────────────────────────── */
+.informe-resultado {
+  font-size: 1.2rem; color: var(--altar);
+  letter-spacing: 2px; text-align: center;
+  margin: 12px 0 4px;
+}
+.informe-turnos {
+  font-size: 0.8rem; color: #888;
+  text-align: center; margin-bottom: 16px;
+}
+
+/* ── Viñeta de terror (overlay rojo radial) ────────────────── */
+#vineta {
+  position: absolute; inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center,
+    transparent 40%,
+    rgba(140,0,0,0.65) 100%);
+  z-index: 5;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+/* ── Oculto ────────────────────────────────────────────────── */
+.oculto { display: none !important; }
+
+/* ════════════════════════════════════════════════════════════
+   FASE 7 — Pantallas adicionales
+   ════════════════════════════════════════════════════════════ */
+
+/* ── Informe: detalle por minero ──────────────────────────── */
+.inf-detalle {
+  width: 100%; max-width: 540px;
+  margin: 12px 0;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.inf-minero-row {
+  display: flex; gap: 12px; align-items: baseline;
+  font-size: 0.78rem; color: #ccc;
+  border-bottom: 1px solid rgba(255,140,0,0.12);
+  padding-bottom: 4px;
+}
+.inf-minero-row .inf-estado {
+  font-size: 1rem; min-width: 1.4rem; text-align: center;
+}
+.inf-minero-row .inf-nombre    { color: var(--altar); min-width: 60px; }
+.inf-minero-row .inf-minerales { color: #e2e8f0; min-width: 72px; }
+.inf-minero-row .inf-bs        { color: var(--oro); font-weight: bold; min-width: 70px; }
+.inf-minero-row .inf-causa  { color: #888; font-style: italic; }
+.informe-botones {
+  display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;
+  margin-top: 16px;
+}
+.informe-botones .btn-menu { width: auto; }
+.informe-panel {
+  display: flex; flex-direction: column;
+  align-items: center; gap: 8px;
+  max-height: 90vh; overflow-y: auto;
+  padding: 24px;
+}
+
+/* ── Opciones: preset de calidad ──────────────────────────── */
+.opciones-panel { max-width: 560px; }
+.opciones-contenido {
+  display: flex; flex-direction: column; gap: 20px;
+  width: 100%; margin: 16px 0;
+}
+.opciones-contenido section { display: flex; flex-direction: column; gap: 10px; }
+.opciones-contenido h3 {
+  font-size: 0.85rem; color: var(--altar);
+  letter-spacing: 1px; border-bottom: 1px solid #333; padding-bottom: 4px;
+}
+.preset-grid {
+  display: flex; gap: 10px; justify-content: center;
+}
+.btn-preset {
+  background: rgba(30,20,10,0.8);
+  border: 1px solid #444;
+  color: #ccc; font-family: var(--fuente); font-size: 0.8rem;
+  padding: 10px 18px; cursor: pointer;
+  transition: all 0.15s; text-align: center; line-height: 1.4;
+}
+.btn-preset small { font-size: 0.65rem; color: #666; display: block; }
+.btn-preset:hover { border-color: var(--altar); color: #fff; }
+.btn-preset.activo {
+  border-color: var(--altar); color: var(--altar);
+  background: rgba(60,42,26,0.9);
+}
+.opcion-row {
+  display: flex; align-items: center; gap: 12px;
+  font-size: 0.78rem; color: #aaa; cursor: default;
+}
+.opcion-row span:first-child { flex: 1; }
+.opcion-row input[type=range] { flex: 2; accent-color: var(--altar); }
+.opcion-row input[type=checkbox] { accent-color: var(--altar); width: 16px; height: 16px; }
+.opcion-row span:last-child { min-width: 50px; color: #ccc; text-align: right; }
+
+/* ── Pausa: botón de opciones ─────────────────────────────── */
+.pausa-panel {
+  display: flex; flex-direction: column;
+  align-items: center; gap: 14px;
+}
+.pausa-panel h2 {
+  color: var(--altar); letter-spacing: 4px;
+  font-size: 1.1rem; margin-bottom: 8px;
+}
+
+/* ── ¿Cómo se juega?: secciones adicionales ──────────────── */
+.como-contenido section { margin-bottom: 18px; }
+.como-contenido h3 {
+  color: var(--altar); font-size: 0.85rem;
+  letter-spacing: 1px; margin-bottom: 6px;
+  border-bottom: 1px solid #333; padding-bottom: 3px;
+}
+.tabla-controles { width: 100%; border-collapse: collapse; font-size: 0.75rem; }
+.tabla-controles td { padding: 3px 8px; vertical-align: middle; }
+.tabla-controles td:first-child { text-align: right; white-space: nowrap; color: #888; }
+.tabla-controles td:last-child { color: #ccc; }
+kbd {
+  background: #222; border: 1px solid #555;
+  border-radius: 3px; padding: 1px 5px;
+  font-family: var(--fuente); font-size: 0.75rem;
+  color: #eee;
+}
+
+/* ── FASE 9: Modo D Duelo ──────────────────────────────────── */
+.modo-card[data-modo="duel"] { border-color: rgba(255, 80, 80, 0.5); }
+.modo-card[data-modo="duel"]:hover { border-color: #ff5050; }
+.modo-card[data-modo="duel"] .modo-icono { font-size: 2rem; }
+
+/* Panel de config de duelo (dos brains) */
+#duel-config {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid rgba(255,80,80,0.3);
+  border-radius: 4px;
+  padding: 10px 12px;
+  background: rgba(80,10,10,0.3);
+}
+#duel-config label { display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; }
+#duel-config select { background: #111; color: #ccc; border: 1px solid #444; padding: 4px 6px; }
+
+/* Cuadradito de color de cuadrilla */
+.duel-tag { font-size: 1rem; vertical-align: middle; margin-left: 4px; }
+.duel-a   { color: #F4C430; }   /* amarillo — mineros 0-1 */
+.duel-b   { color: #A78BFA; }   /* violeta  — mineros 2-3 */
+
+.duel-info {
+  font-size: 0.65rem; color: #666;
+  letter-spacing: 1px; margin: 4px 0 0;
+  text-align: center;
+}
+
+/* Panel de ranking de duelo en informe */
+.inf-duel-ranking {
+  width: 100%; border-collapse: collapse;
+  font-size: 0.8rem; margin: 8px 0;
+}
+.inf-duel-ranking th {
+  color: #888; font-size: 0.65rem;
+  letter-spacing: 1px; padding: 4px 8px;
+  border-bottom: 1px solid #333;
+  text-align: left;
+}
+.inf-duel-ranking td { padding: 4px 8px; color: #ccc; }
+.inf-duel-ranking tr.ganadora td { color: var(--oro); font-weight: bold; }
+.inf-duel-ranking .tag-a { color: #F4C430; }
+.inf-duel-ranking .tag-b { color: #A78BFA; }
+
+/* ── FASE 9: Modo Replay ──────────────────────────────────── */
+.modo-card[data-modo="replay"] { border-color: rgba(56, 189, 248, 0.45); }
+.modo-card[data-modo="replay"]:hover { border-color: #38BDF8; }
+#replay-config {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 4px;
+  padding: 10px 12px;
+  background: rgba(10, 40, 60, 0.3);
+}
+#replay-config label { display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; }
+#replay-config select { background: #111; color: #ccc; border: 1px solid #444; padding: 4px 6px; max-width: 340px; }

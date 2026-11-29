@@ -1,0 +1,1202 @@
+/**
+ * main.js — Punto de entrada de El Tío de la Mina
+ *
+ * Responsabilidades:
+ *  1. Cargar config, mapa y brains desde la API REST.
+ *  2. Navegar entre pantallas (carga → menú → modos → partida → informe).
+ *  3. Inicializar el renderer Three.js y la escena.
+ *  4. Gestionar la partida: conexión WS, bucle de render, HUD, eventos.
+ *  5. Limpiar todos los recursos al salir de la partida.
+ *
+ * REGLAS (AGENTS.md):
+ *  - Sin asignaciones de objetos dentro del bucle de render.
+ *  - dispose() de geometrías/materiales al cambiar de pantalla.
+ *  - Constantes numéricas vienen del servidor via /api/config.
+ *  - Sin gráficas, Q-values ni métricas visibles en el juego.
+ */
+
+import * as THREE from 'three';
+import { Net }               from '/js/net.js';
+import { Mina3D, celdaAPos } from '/js/world/mina_3d.js';
+import { GestorCamaras }     from '/js/camera/cameras.js';
+import { Director }          from '/js/camera/director.js';
+import { MineroRig }         from '/js/actors/minero_rig.js';
+import { TioRig }            from '/js/actors/tio_rig.js';
+import { GestorAnimaciones } from '/js/actors/animacion.js';
+import { Menu3D }            from '/js/screens/menu_3d.js';
+import { AudioProcedural }   from '/js/audio/audio_procedural.js';
+
+// ════════════════════════════════════════════════════════════════════════
+// ESTADO GLOBAL DE LA APLICACIÓN
+// ════════════════════════════════════════════════════════════════════════
+
+/** Configuración recibida del servidor (/api/config) */
+let cfg = null;
+/** Datos del mapa (/api/map) */
+let datosMapa = null;
+/** Lista de brains disponibles */
+let brains = [];
+/** Lista de replays disponibles */
+let replays = [];
+
+/** Instancia del cliente de red (singleton por sesión) */
+const net = new Net();
+
+// Estado de la partida 3D
+let renderer  = null;
+let escena    = null;
+let mina3d    = null;
+let gestorCams = null;
+let director   = null;
+/** @type {MineroRig[]} */
+let mineroRigs = [];
+/** @type {TioRig|null} */
+let tioRig = null;
+/** @type {GestorAnimaciones|null} */
+let gestorAnim = null;
+
+/** Último frame recibido del servidor */
+let ultimoFrame = null;
+/** Modo de partida actual: 'observer' | 'human' | 'tio' */
+let modoPartida = 'observer';
+/** Tick_ms actual (de cfg, o 450 por defecto) */
+let tickMs = 450;
+/** Pausa activa */
+let enPausa = false;
+/** Tiempo del último frame de render (ms) */
+let tiempoAnterior = 0;
+/** Listener de teclado activo durante partida */
+let _listenerTeclas = null;
+
+// ── Estado del sistema de terror (reutilizados en bucle, sin new) ──────────
+/** Desplazamiento de sacudida de cámara en X e Y (metros) */
+let _sacudidaX = 0;
+let _sacudidaY = 0;
+/** Velocidad de resorte de sacudida */
+let _sacudidaVelX = 0;
+let _sacudidaVelY = 0;
+/** Acumulador de tiempo entre pisadas del Tío */
+let _tPisada = 0;
+
+// ── Fondo 3D del menú ─────────────────────────────────────────────────────
+/** @type {Menu3D|null} */
+let _menu3d = null;
+
+// ── Sistema de audio ──────────────────────────────────────────────────────
+/** @type {AudioProcedural} Singleton de audio (creado una sola vez) */
+const _audio = new AudioProcedural();
+/** Último modo del Tío conocido para detectar transición a ALERTADO */
+let _modoTioAnterior = 0;
+/** Acumulador para pasos del Tío (por turno del servidor) */
+let _turnoAnterior = -1;
+/** Posiciones anteriores de los mineros para detectar pasos reales */
+let _posMinerosAnterior = [];
+
+// ── Opciones de usuario (accesibilidad y calidad) ─────────────────────────
+const _opciones = {
+    preset:    'media',    // 'baja' | 'media' | 'alta'
+    sacudida:  1.0,        // multiplicador de sacudida de cámara (0-2)
+    parpadeo:  true,       // parpadeo de linternas activado
+    vineta:    true,       // viñeta de terror activada
+};
+
+// ── Configuración de presets gráficos ─────────────────────────────────────
+const PRESETS = {
+    baja:  { pixelRatio: 1.0,  sombras: false, niebla: 0.25 },
+    media: { pixelRatio: 1.5,  sombras: true,  niebla: 0.18 },
+    alta:  { pixelRatio: 2.0,  sombras: true,  niebla: 0.14 },
+};
+
+// ════════════════════════════════════════════════════════════════════════
+// UTILIDADES DE PANTALLA
+// ════════════════════════════════════════════════════════════════════════
+
+/**
+ * Muestra la pantalla con el id dado y oculta las demás.
+ * Gestiona el fondo 3D del menú: lo inicia al mostrar pantalla-menu
+ * y lo pausa cuando se abandona.
+ * @param {string} idPantalla
+ */
+function mostrarPantalla(idPantalla) {
+    document.querySelectorAll('.pantalla').forEach(el => {
+        el.classList.toggle('activa', el.id === idPantalla);
+    });
+
+    // Fondo 3D del menú: iniciar / detener según pantalla activa
+    if (idPantalla === 'pantalla-menu') {
+        if (!_menu3d) {
+            const canvas = document.getElementById('canvas-menu');
+            if (canvas) {
+                _menu3d = new Menu3D(canvas, _audio);
+                _menu3d.iniciar();
+            }
+        } else {
+            _menu3d.iniciar();
+        }
+    } else {
+        if (_menu3d) _menu3d.detener();
+    }
+
+    // Atmósfera de audio según pantalla
+    if (idPantalla === 'pantalla-partida') {
+        _audio.setEscena('juego');
+    } else if (idPantalla === 'pantalla-pausa' || (idPantalla === 'pantalla-opciones' && enPausa)) {
+        _audio.setEscena('pausa');
+    } else if (idPantalla === 'pantalla-informe') {
+        _audio.setEscena('informe');
+    } else {
+        _audio.setEscena('menu');
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// INICIALIZACIÓN — CARGA DE DATOS
+// ════════════════════════════════════════════════════════════════════════
+
+async function cargarDatos() {
+    mostrarPantalla('pantalla-carga');
+    const msgEl = document.getElementById('carga-mensaje');
+    try {
+        if (msgEl) msgEl.textContent = 'Conectando con el servidor…';
+        cfg = await net.fetchConfig();
+        tickMs = cfg.tick_ms ?? 450;
+
+        if (msgEl) msgEl.textContent = 'Cargando mapa…';
+        datosMapa = await net.fetchMapa();
+
+        if (msgEl) msgEl.textContent = 'Cargando cerebros…';
+        brains = await net.fetchBrains();
+
+        replays = await net.fetchReplays().catch(() => []);
+
+        _poblarBrains();
+        _poblarReplays();
+        mostrarPantalla('pantalla-menu');
+    } catch (err) {
+        if (msgEl) msgEl.textContent = `Error al conectar: ${err.message}`;
+        console.error('[main] Error en carga inicial:', err);
+    }
+}
+
+/** Llena el/los selector(es) de brain en la pantalla de modos. */
+function _poblarBrains() {
+    const _llenar = (selId) => {
+        const sel = document.getElementById(selId);
+        if (!sel) return;
+        sel.innerHTML = '';
+        if (!brains || brains.length === 0) {
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = '(sin brains entrenados)';
+            sel.appendChild(opt);
+            return;
+        }
+        brains.forEach(b => {
+            const opt = document.createElement('option');
+            opt.value = b.id ?? b;
+            opt.textContent = b.id ?? b;
+            sel.appendChild(opt);
+        });
+    };
+    _llenar('sel-brain');
+    _llenar('sel-brain-a2');
+    _llenar('sel-brain-b');
+}
+
+/** Llena el selector de replays en la pantalla de modos. */
+function _poblarReplays() {
+    const sel = document.getElementById('sel-replay');
+    if (!sel) return;
+    sel.innerHTML = '';
+    if (!replays || replays.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = '(juega una partida primero para grabar un replay)';
+        sel.appendChild(opt);
+        return;
+    }
+    replays.forEach(r => {
+        const opt = document.createElement('option');
+        opt.value = r.path;
+        opt.textContent = r.label ?? r.path;
+        opt.dataset.miners = String(r.num_miners ?? 3);
+        sel.appendChild(opt);
+    });
+}
+
+async function _refrescarReplays() {
+    try {
+        replays = await net.fetchReplays();
+        _poblarReplays();
+    } catch (_) {}
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// RENDERER Y ESCENA
+// ════════════════════════════════════════════════════════════════════════
+
+function initRenderer() {
+    const canvas  = document.getElementById('canvas-juego');
+    const preset  = PRESETS[_opciones.preset] || PRESETS.media;
+
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: _opciones.preset !== 'baja' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.pixelRatio));
+    renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+    renderer.shadowMap.enabled = preset.sombras;
+    renderer.shadowMap.type    = THREE.PCFSoftShadowMap;
+    renderer.toneMapping       = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.9;
+
+    escena = new THREE.Scene();
+}
+
+/**
+ * Construye el mundo 3D.
+ * @param {number} numMineros
+ */
+function buildWorld(numMineros) {
+    mina3d = new Mina3D(escena, datosMapa);
+
+    // Rigs de mineros
+    for (let i = 0; i < numMineros; i++) {
+        mineroRigs.push(new MineroRig(escena, i));
+    }
+    // Rig del Tío
+    tioRig = new TioRig(escena);
+
+    // Gestor de animaciones de evento
+    gestorAnim = new GestorAnimaciones(mineroRigs);
+
+    // Gestor de cámaras
+    gestorCams = new GestorCamaras(renderer, escena, mineroRigs, tioRig, mina3d);
+
+    // Director automático
+    director = new Director(gestorCams);
+
+    window.addEventListener('resize', _onResize);
+    _onResize();
+}
+
+function _onResize() {
+    if (!renderer || !gestorCams) return;
+    const canvas = renderer.domElement;
+    // Leer tamaño CSS real del canvas
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (w === 0 || h === 0) return;
+    renderer.setSize(w, h, false);
+    gestorCams.onResize();
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// PARTIDA
+// ════════════════════════════════════════════════════════════════════════
+
+/**
+ * Inicia la partida: muestra pantalla, crea el renderer, conecta WS.
+ * @param {Object} configSesion
+ */
+async function startGame(configSesion) {
+    modoPartida = configSesion.modo || 'observer';
+    enPausa = false;
+
+    // En modo duel siempre son 4 mineros
+    const numMineros = (modoPartida === 'duel') ? 4 : (configSesion.num_mineros || 1);
+
+    mostrarPantalla('pantalla-partida');
+
+    // Inicializar gráficos
+    initRenderer();
+    buildWorld(numMineros);
+
+    // Conectar WS y arrancar partida
+    net.connect(_onFrame, _onClose);
+    await net.waitOpen();
+
+    // Construir dict de brains según modo
+    let brainsDict;
+    if (modoPartida === 'duel') {
+        brainsDict = {
+            cuadrilla_a: configSesion.brain_a ?? '',
+            cuadrilla_b: configSesion.brain_b ?? '',
+        };
+    } else {
+        brainsDict = configSesion.brain_id
+            ? { cuadrilla_a: configSesion.brain_id }
+            : {};
+    }
+
+    net.enviarStart({
+        mode:        modoPartida,
+        num_miners:  numMineros,
+        seed:        configSesion.seed || 42,
+        brains:      brainsDict,
+        speed:       1.0,
+        epsilon:     configSesion.epsilon ?? 0.08,
+        replay_path: configSesion.replay_path || null,
+    });
+
+    // Seleccionar cámara inicial según modo
+    if (gestorCams) {
+        gestorCams.setModoControl(modoPartida === 'human', modoPartida === 'tio');
+        if (modoPartida === 'human') gestorCams.setCamara(1);
+        else if (modoPartida === 'tio') gestorCams.setCamara('t');
+        else gestorCams.setCamara(0);
+    }
+
+    // Registrar controles de teclado
+    _registrarTeclasPartida();
+
+    // Iniciar bucle de render
+    tiempoAnterior = performance.now();
+    renderer.setAnimationLoop(_renderLoop);
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// FRAME DEL SERVIDOR
+// ════════════════════════════════════════════════════════════════════════
+
+/**
+ * Normaliza un frame del servidor (campos en inglés según contrato WS)
+ * añadiendo los alias en español que usan los rigs, cámaras y HUD.
+ */
+function _normalizarFrame(frame) {
+    const rawMiners = frame.miners || frame.mineros || [];
+    const mineros = rawMiners.map(m => ({
+        ...m,
+        fila:        m.fila        ?? m.row,
+        col:         m.col,
+        vivo:        m.vivo        ?? m.alive      ?? true,
+        escapado:    m.escapado    ?? m.escaped    ?? false,
+        plata:       m.plata       ?? m.silver     ?? 0,
+        oro:         m.oro         ?? m.gold       ?? 0,
+        nivel_carga: m.nivel_carga ?? m.load_level ?? 0,
+        bateria:     m.bateria     ?? m.battery    ?? 100,
+        linterna_on: m.linterna_on ?? m.light_on   ?? true,
+    }));
+    frame.mineros = mineros;
+    frame.miners  = mineros;
+
+    if (frame.tio) {
+        const mapaModo = { PATRULLANDO: 0, ALERTADO: 1, PERSIGUIENDO: 2 };
+        let modoNum = frame.tio.modo;
+        if (modoNum === undefined) {
+            const rawMode = frame.tio.mode;
+            modoNum = typeof rawMode === 'number' ? rawMode : (mapaModo[rawMode] ?? 0);
+        }
+        frame.tio.fila = frame.tio.fila ?? frame.tio.row;
+        frame.tio.modo = modoNum;
+    }
+    return frame;
+}
+
+/** Callback llamado por Net cuando llega un frame del servidor. */
+function _onFrame(frame) {
+    _normalizarFrame(frame);
+    ultimoFrame = frame;
+
+    // Actualizar actores con la duración del tick
+    if (frame.mineros) {
+        frame.mineros.forEach((m, i) => {
+            if (mineroRigs[i]) mineroRigs[i].actualizarDesdeFrame(m, tickMs);
+        });
+    }
+    if (frame.tio && tioRig) {
+        tioRig.actualizarDesdeFrame(frame.tio, tickMs);
+    }
+
+    // Actualizar vetas en la escena
+    if (mina3d) {
+        mina3d.actualizarVetas(
+            frame.remaining_silver ?? [],
+            frame.remaining_gold   ?? []
+        );
+    }
+
+    // Actualizar HUD
+    _actualizarHUD(frame);
+
+    // Mostrar eventos
+    if (frame.events && frame.events.length > 0) {
+        frame.events.forEach(ev => _mostrarEvento(typeof ev === 'string' ? ev : JSON.stringify(ev)));
+        // Lanzar animaciones de evento en los rigs
+        if (gestorAnim) gestorAnim.procesarEventos(frame.events, frame.turn);
+    }
+
+    // ── Efectos de audio por movimiento y eventos reales del backend ─────
+    if (frame.mineros && frame.mineros.length > 0) {
+        let movio = false;
+        let cargaMov = 0;
+        for (let i = 0; i < frame.mineros.length; i++) {
+            const m = frame.mineros[i];
+            const prev = _posMinerosAnterior[i];
+            if (prev && m.vivo && !m.escapado && (prev.fila !== m.fila || prev.col !== m.col)) {
+                movio = true;
+                cargaMov = m.nivel_carga ?? 0;
+                break;
+            }
+        }
+        if (movio) {
+            _audio.pasoMinero(cargaMov, cargaMov === 0);
+        }
+        _posMinerosAnterior = frame.mineros.map(m => ({ fila: m.fila, col: m.col }));
+    }
+
+    let huboRugido = false;
+    if (frame.events && frame.events.length > 0) {
+        frame.events.forEach(ev => {
+            const tipo = typeof ev === 'string' ? ev : (ev.tipo ?? ev.type ?? '');
+            if (tipo.includes('picó_oro'))             _audio.obtenerOro();
+            else if (tipo.includes('picó_plata'))      _audio.picarPlata();
+            else if (tipo.includes('recogió_soltado')) _audio.picarPlata();
+            else if (tipo.includes('ofrendó'))         _audio.ofrendaChalla();
+            else if (tipo.includes('escapó'))          _audio.campanillaEscape();
+            else if (tipo.includes('atrapado'))        _audio.muerteMinero('atrapado');
+            else if (tipo.includes('sin_batería'))     _audio.muerteMinero('bateria');
+            else if (tipo === 'embestida' || tipo.includes('ofendió')) _audio.jumpscareSupay();
+            else if (tipo === 'rugido') { _audio.rugidoTio(); huboRugido = true; }
+        });
+    }
+    // Detectar transición a ALERTADO → rugido del Tío (si no hubo evento explícito)
+    if (frame.tio) {
+        if (frame.tio.modo === 1 && _modoTioAnterior !== 1 && !huboRugido) {
+            _audio.rugidoTio();
+        }
+        _modoTioAnterior = frame.tio.modo;
+    }
+    // Pisadas del Tío cada turno mientras PERSIGUE
+    if (frame.turn !== _turnoAnterior && frame.tio?.modo === 2) {
+        _audio.pisadaTio();
+        _turnoAnterior = frame.turn;
+    }
+
+    // Orientar ojos de mineros hacia el Tío
+    if (frame.tio && tioRig) {
+        const posTio = tioRig.posicionMundo;
+        mineroRigs.forEach(r => r.mirarAlTio(posTio));
+    }
+
+    // Fin de partida
+    if (frame.done) {
+        _terminarPartida(frame);
+    }
+}
+
+/** Callback al cerrar el WS inesperadamente */
+function _onClose() {
+    if (!ultimoFrame?.done) {
+        _mostrarEvento('Conexión cerrada.');
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// BUCLE DE RENDER
+// ════════════════════════════════════════════════════════════════════════
+
+function _renderLoop(ahoraMs) {
+    const dt = Math.min((ahoraMs - tiempoAnterior) / 1000, 0.1); // cap 100 ms
+    tiempoAnterior = ahoraMs;
+
+    if (!escena || !gestorCams || !renderer) return;
+
+    // ── Avanzar interpolaciones ──────────────────────────────────────────
+    for (let i = 0; i < mineroRigs.length; i++) mineroRigs[i].tick(dt);
+    if (tioRig) tioRig.tick(dt);
+
+    // ── Animaciones de evento ────────────────────────────────────────────
+    if (gestorAnim) gestorAnim.tick(dt);
+
+    // ── Sistema de terror ────────────────────────────────────────────────
+    if (tioRig && gestorCams) {
+        const terror = tioRig.intensidadTerror;
+        if (_opciones.sacudida > 0) _actualizarSacudidaCamara(terror * _opciones.sacudida, dt);
+        // Parpadeo de linternas cuando El Tío ruge (modo 1 = ALERTADO)
+        if (_opciones.parpadeo && ultimoFrame?.tio?.modo === 1) {
+            _parpadeoLinternas();
+        }
+    }
+
+    // ── Actualizar cámaras ───────────────────────────────────────────────
+    gestorCams.actualizar(ultimoFrame, dt);
+
+    // ── Director ─────────────────────────────────────────────────────────
+    if (director && director.activo && ultimoFrame) {
+        director.tick(ultimoFrame, ahoraMs);
+    }
+
+    // ── Animaciones del mundo ────────────────────────────────────────────
+    if (mina3d && ultimoFrame) {
+        mina3d.animarAltares(ahoraMs / 1000, (ultimoFrame.offering_turns ?? 0) > 0);
+    }
+
+    // ── Viñeta de terror ─────────────────────────────────────────────────
+    _actualizarVineta();
+
+    // ── Audio procedural ─────────────────────────────────────────────────
+    if (tioRig) {
+        _audio.tick(dt, tioRig.intensidadTerror);
+    }
+
+    // ── Renderizar ───────────────────────────────────────────────────────
+    renderer.render(escena, gestorCams.camActual);
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// HUD
+// ════════════════════════════════════════════════════════════════════════
+
+function _actualizarHUD(frame) {
+    // Turno
+    const eTurno = document.getElementById('hud-turno');
+    if (eTurno) eTurno.textContent = `Turno ${frame.turn}`;
+
+    // Panel de mineros
+    const eMineros = document.getElementById('hud-mineros');
+    if (eMineros && frame.mineros) {
+        const esDuel = (modoPartida === 'duel');
+        eMineros.innerHTML = frame.mineros.map((m, i) => {
+            const bat    = typeof m.bateria === 'number' ? Math.round(m.bateria) : '?';
+            const carga  = m.load_level !== undefined ? m.load_level : (m.nivel_carga !== undefined ? m.nivel_carga : '?');
+            const plata  = m.silver ?? m.plata ?? 0;
+            const oro    = m.gold   ?? m.oro   ?? 0;
+            const escapado = !!(m.escaped || m.escapado);
+            const vivo     = m.alive ?? m.vivo ?? true;
+            const bs     = m.score_bs ?? (escapado ? (plata * 30 + oro * 70) : 0);
+            const estado = !vivo ? '☠' : escapado ? '🚪' : '⛏';
+            // En duelo: indicador visual de cuadrilla
+            const cuadrilla = m.cuadrilla ?? (i < 2 ? 'a' : 'b');
+            const tagDuel = esDuel
+                ? `<span class="duel-tag duel-${cuadrilla}">■</span>`
+                : '';
+            const botinTxt = escapado
+                ? `&nbsp;🥈${plata} 🥇${oro} · <b>${bs} Bs</b>`
+                : `&nbsp;🥈${plata} 🥇${oro}`;
+            return `<div class="hud-minero">
+                ${tagDuel}${estado} M${i + 1} &nbsp;🔋${bat}% &nbsp;⚖${carga} ${botinTxt}
+            </div>`;
+        }).join('');
+    }
+
+    // Ofrenda activa
+    const eOfrenda = document.getElementById('hud-ofrenda');
+    const eOfVal   = document.getElementById('hud-ofrenda-val');
+    const ot = frame.offering_turns ?? 0;
+    if (eOfrenda) eOfrenda.style.display = ot > 0 ? 'flex' : 'none';
+    if (eOfVal)   eOfVal.textContent = ot;
+}
+
+/** Muestra un mensaje temporal en el HUD de eventos (fadeout 2.5 s). */
+function _mostrarEvento(texto) {
+    const contenedor = document.getElementById('hud-eventos');
+    if (!contenedor) return;
+
+    const div = document.createElement('div');
+    div.className = 'hud-evento evento-msg';
+    div.textContent = texto;
+    contenedor.appendChild(div);
+
+    // Fade-out manual tras la animación CSS (2.5 s)
+    setTimeout(() => {
+        if (div.parentNode) div.parentNode.removeChild(div);
+    }, 3000);
+}
+
+/** Ajusta la opacidad de la viñeta roja según cercanía del Tío y nivel de terror. */
+function _actualizarVineta() {
+    const vineta = document.getElementById('vineta');
+    if (!vineta) return;
+
+    // Desactivada por opción de accesibilidad
+    if (!_opciones.vineta) { vineta.style.opacity = '0'; return; }
+
+    if (!ultimoFrame || !ultimoFrame.tio || !ultimoFrame.mineros) return;
+
+    // Tomamos el minero que corresponde a la cámara FP activa (simplificación Fase 4)
+    const m   = ultimoFrame.mineros[0];
+    const tio = ultimoFrame.tio;
+    if (!m || !m.vivo) { vineta.style.opacity = '0'; return; }
+
+    // Distancia euclídea en celdas
+    const dist = Math.sqrt(
+        (m.fila - tio.fila) ** 2 +
+        (m.col  - tio.col ) ** 2
+    );
+
+    // Terror por distancia (0-1): máx a dist≤1, decae hasta 0 a dist=6
+    const terrorDist = dist <= 1 ? 1.0
+        : dist <= 6 ? (6 - dist) / 5
+        : 0;
+
+    // Combinar con la intensidadTerror del TioRig (modo/aura)
+    const terrorTotal = Math.max(terrorDist, (tioRig?.intensidadTerror ?? 0) * 0.4);
+    const opacidad = terrorTotal * 0.75;
+    vineta.style.opacity = opacidad.toFixed(3);
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// SISTEMA DE TERROR — Sacudida de cámara y parpadeo de linternas
+// ════════════════════════════════════════════════════════════════════════
+
+/**
+ * Aplica un resorte amortiguado a las variables de sacudida y
+ * desplaza la cámara activa proporcionalmente al nivel de terror.
+ * No asigna objetos nuevos; usa variables de módulo preinicializadas.
+ *
+ * @param {number} terror - Intensidad (0-1) del TioRig
+ * @param {number} dt     - Delta time en segundos
+ */
+function _actualizarSacudidaCamara(terror, dt) {
+    if (!gestorCams) return;
+
+    // Kick periódico proporcional al terror (una pisada cada ~0.4s en persecución)
+    const intervalPisada = terror > 0.5 ? 0.35 : terror > 0.2 ? 0.55 : 0.9;
+    _tPisada += dt;
+    if (_tPisada >= intervalPisada && terror > 0.1) {
+        _tPisada = 0;
+        const amplitud = terror * 0.028;
+        // Kick aleatorio basado en sin/cos de tAnim para evitar new Random
+        const angK = (Date.now() % 6283) / 1000; // pseudoaleatorio sin new
+        _sacudidaVelX += Math.sin(angK) * amplitud;
+        _sacudidaVelY += Math.cos(angK * 1.3) * amplitud;
+    }
+
+    // Resorte amortiguado (k=120, amort=12)
+    const k = 120, c = 12;
+    _sacudidaVelX += (-k * _sacudidaX) * dt;
+    _sacudidaVelY += (-k * _sacudidaY) * dt;
+    _sacudidaVelX -= c * _sacudidaVelX * dt;
+    _sacudidaVelY -= c * _sacudidaVelY * dt;
+    _sacudidaX += _sacudidaVelX * dt;
+    _sacudidaY += _sacudidaVelY * dt;
+
+    // Aplicar offset a la posición de la cámara activa
+    const cam = gestorCams.camActual;
+    if (cam) {
+        cam.position.x += _sacudidaX;
+        cam.position.y += _sacudidaY;
+    }
+}
+
+/**
+ * Hace parpadear las linternas de los mineros vivos (efecto de rugido del Tío).
+ * Solo afecta la intensidad de la SpotLight interna del MineroRig.
+ */
+function _parpadeoLinternas() {
+    const t = Date.now();
+    for (let i = 0; i < mineroRigs.length; i++) {
+        const rig = mineroRigs[i];
+        if (!rig || !rig._linterna) continue;
+        // Parpadeo: oscilación muy rápida con pseudoaleatoriedad por índice
+        const factor = 0.25 + 0.75 * Math.abs(Math.sin((t / 80 + i * 1.7)));
+        rig._linterna.intensity = rig._intensidadLinterna * factor;
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// TECLADO EN PARTIDA
+// ════════════════════════════════════════════════════════════════════════
+
+/**
+ * Convierte el yaw de la cámara FP y una tecla ('w','s','a','d') en
+ * dirección cardinal discreta del mapa ('N','S','E','O').
+ * En Three.js, forward con yaw=0 apunta en -Z (Norte, fila-1).
+ */
+function _dirDesdeYaw(yaw, tecla) {
+    let ang = yaw;
+    if (tecla === 's') ang += Math.PI;
+    else if (tecla === 'a') ang += Math.PI / 2;
+    else if (tecla === 'd') ang -= Math.PI / 2;
+    const vx = -Math.sin(ang); // +X = Este (col+1)
+    const vz = -Math.cos(ang); // -Z = Norte (fila-1)
+    if (Math.abs(vx) >= Math.abs(vz)) {
+        return vx >= 0 ? 'E' : 'O';
+    }
+    return vz <= 0 ? 'N' : 'S';
+}
+
+function _registrarTeclasPartida() {
+    _listenerTeclas = (e) => {
+        if (!gestorCams) return;
+
+        // ── Cámaras ──────────────────────────────────────────────────────
+        if (e.key === '0') { e.preventDefault(); gestorCams.setCamara(0); return; }
+        if (e.key === '1') { gestorCams.setCamara(1); return; }
+        if (e.key === '2') { gestorCams.setCamara(2); return; }
+        if (e.key === '3') { gestorCams.setCamara(3); return; }
+        if (e.key === '4' && mineroRigs.length >= 4) { gestorCams.setCamara(4); return; }
+        if (e.key === 't' || e.key === 'T') { gestorCams.setCamara('t'); return; }
+        if (e.key === 'Tab') {
+            e.preventDefault();
+            gestorCams.setCamara('tab');
+            return;
+        }
+        if (e.key === 'c' || e.key === 'C') {
+            if (director) {
+                if (director.activo) director.desactivar();
+                else director.activar();
+            }
+            return;
+        }
+
+        // ── Pausa ─────────────────────────────────────────────────────────
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            enPausa = !enPausa;
+            if (enPausa) {
+                net.enviarPausa();
+                mostrarPantalla('pantalla-pausa');
+            } else {
+                net.enviarReanudar();
+                mostrarPantalla('pantalla-partida');
+            }
+            return;
+        }
+
+        // ── Velocidad (observer / duel / replay) ──────────────────────────
+        if (e.key === '+' || e.key === '=') { net.enviarVelocidad(2); return; }
+        if (e.key === '-') { net.enviarVelocidad(1); return; }
+
+        // ── Flechas: rotación libre de cámara en primera persona ─────────
+        if (e.key === 'ArrowLeft')  { e.preventDefault(); gestorCams.rotarFP( 0.14,  0); return; }
+        if (e.key === 'ArrowRight') { e.preventDefault(); gestorCams.rotarFP(-0.14,  0); return; }
+        if (e.key === 'ArrowUp')    { e.preventDefault(); gestorCams.rotarFP( 0,  0.10); return; }
+        if (e.key === 'ArrowDown')  { e.preventDefault(); gestorCams.rotarFP( 0, -0.10); return; }
+
+        // ── Acciones del minero humano (Entrar a la mina) ────────────────
+        if (modoPartida === 'human') {
+            const k = e.key.toLowerCase();
+            if (k === 'w' || k === 's' || k === 'a' || k === 'd') {
+                e.preventDefault();
+                const dir = _dirDesdeYaw(gestorCams.yawActual, k);
+                net.enviarInput({ type: 'step_dir', dir });
+                return;
+            }
+            if (k === 'e') { e.preventDefault(); net.enviarInput({ type: 'offer' }); return; }
+            if (k === 'f') { e.preventDefault(); net.enviarInput({ type: 'light' }); return; }
+            if (k === 'q') { e.preventDefault(); net.enviarInput({ type: 'drop' }); return; }
+            if (k === ' ') { e.preventDefault(); net.enviarInput({ type: 'wait' }); return; }
+        }
+
+        // ── Acciones del Supay humano (Modo Supay) ───────────────────────
+        if (modoPartida === 'tio') {
+            const k = e.key.toLowerCase();
+            if (k === 'w' || k === 's' || k === 'a' || k === 'd') {
+                e.preventDefault();
+                const dir = _dirDesdeYaw(gestorCams.yawActual, k);
+                net.enviarInput({ type: 'step_dir', dir });
+                return;
+            }
+            if (k === 'r')     { e.preventDefault(); net.enviarInput({ type: 'roar' }); return; }
+            if (k === 'g')     { e.preventDefault(); net.enviarInput({ type: 'darkness' }); return; }
+            if (k === 'shift') {
+                e.preventDefault();
+                const dir = _dirDesdeYaw(gestorCams.yawActual, 'w');
+                net.enviarInput({ type: 'charge', dir });
+                return;
+            }
+        }
+    };
+
+    window.addEventListener('keydown', _listenerTeclas);
+}
+
+function _desregistrarTeclasPartida() {
+    if (_listenerTeclas) {
+        window.removeEventListener('keydown', _listenerTeclas);
+        _listenerTeclas = null;
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// FIN DE PARTIDA
+// ════════════════════════════════════════════════════════════════════════
+
+function _terminarPartida(frame) {
+    // Parar bucle de render y teclado
+    if (renderer) renderer.setAnimationLoop(null);
+    _desregistrarTeclasPartida();
+    net.disconnect();
+
+    const mineros   = frame.mineros || [];
+    const esDuel    = (modoPartida === 'duel');
+
+    // ── Informe normal (modos A/B/C) ──────────────────────────────────────
+    if (!esDuel) {
+        const escapados = mineros.filter(m => m.escaped || m.escapado).length;
+        const total     = mineros.length;
+
+        let totalPlata = 0, totalOro = 0, totalBs = 0;
+        mineros.forEach(m => {
+            const escapado = !!(m.escaped || m.escapado);
+            const plata    = m.silver ?? m.plata ?? 0;
+            const oro      = m.gold   ?? m.oro   ?? 0;
+            const bs       = m.score_bs ?? (escapado ? (plata * 30 + oro * 70) : 0);
+            if (escapado) {
+                totalPlata += plata;
+                totalOro   += oro;
+                totalBs    += bs;
+            }
+        });
+
+        const eTitulo = document.getElementById('inf-titulo');
+        if (eTitulo) {
+            if (escapados === total)  eTitulo.textContent = '🏆 ¡Expedición exitosa!';
+            else if (escapados === 0) eTitulo.textContent = '☠ La mina reclamó a todos';
+            else                      eTitulo.textContent = 'Informe de la Expedición';
+        }
+
+        const eRes = document.getElementById('informe-resultado');
+        if (eRes) {
+            eRes.textContent = `${escapados} / ${total} mineros escaparon · Total: ${totalBs} Bs (${totalPlata} Plata · ${totalOro} Oro)`;
+        }
+
+        const eTurnos = document.getElementById('informe-turnos');
+        if (eTurnos) eTurnos.textContent = `Turnos totales: ${frame.turn}`;
+
+        const eDetalle = document.getElementById('inf-detalle');
+        if (eDetalle && mineros.length > 0) {
+            eDetalle.innerHTML = mineros.map((m, i) => {
+                const escapado = !!(m.escaped || m.escapado);
+                const vivo     = m.alive   ?? m.vivo ?? true;
+                const estado   = !vivo ? '☠' : escapado ? '🚪' : '⛏';
+                const plata    = m.silver ?? m.plata ?? 0;
+                const oro      = m.gold   ?? m.oro   ?? 0;
+                const bs       = m.score_bs ?? (escapado ? (plata * 30 + oro * 70) : 0);
+                const causa    = !vivo    ? 'atrapado por El Tío'
+                               : escapado ? (bs > 0 ? 'escapó con botín' : 'escapó sin botín')
+                               : 'batería agotada';
+                return `<div class="inf-minero-row">
+                    <span class="inf-estado">${estado}</span>
+                    <span class="inf-nombre">Minero ${i + 1}</span>
+                    <span class="inf-minerales">🥈${plata} 🥇${oro}</span>
+                    <span class="inf-bs">${bs} Bs</span>
+                    <span class="inf-causa">${causa}</span>
+                </div>`;
+            }).join('');
+        }
+
+    // ── Informe de Duelo (modo D) ─────────────────────────────────────────
+    } else {
+        // Calcular Bs y minerales por cuadrilla
+        let bsA = 0, bsB = 0, escA = 0, escB = 0;
+        let plataA = 0, oroA = 0, plataB = 0, oroB = 0;
+        mineros.forEach(m => {
+            const cuadrilla = m.cuadrilla ?? (m.id < 2 ? 'a' : 'b');
+            const escapado  = !!(m.escaped || m.escapado);
+            const plata     = m.silver ?? m.plata ?? 0;
+            const oro       = m.gold   ?? m.oro   ?? 0;
+            const bs        = m.score_bs ?? (escapado ? (plata * 30 + oro * 70) : 0);
+            if (cuadrilla === 'a') {
+                bsA += bs;
+                if (escapado) { escA++; plataA += plata; oroA += oro; }
+            } else {
+                bsB += bs;
+                if (escapado) { escB++; plataB += plata; oroB += oro; }
+            }
+        });
+        const ganaA = bsA >= bsB;
+
+        const eTitulo = document.getElementById('inf-titulo');
+        if (eTitulo) {
+            eTitulo.textContent = ganaA
+                ? '⚔ Cuadrilla A vence el Duelo'
+                : '⚔ Cuadrilla B vence el Duelo';
+        }
+        const eRes = document.getElementById('informe-resultado');
+        if (eRes) eRes.textContent = `Duelo de Cerebros · Turno ${frame.turn}`;
+
+        const eTurnos = document.getElementById('informe-turnos');
+        if (eTurnos) eTurnos.textContent = '';
+
+        const eDetalle = document.getElementById('inf-detalle');
+        if (eDetalle) {
+            eDetalle.innerHTML = `
+            <table class="inf-duel-ranking">
+              <thead>
+                <tr>
+                  <th>Cuadrilla</th>
+                  <th>Cerebro</th>
+                  <th>Escapados</th>
+                  <th>Botín</th>
+                  <th>Bs totales</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="${ganaA ? 'ganadora' : ''}">
+                  <td><span class="duel-tag duel-a">■</span> Cuadrilla A</td>
+                  <td class="tag-a">${frame.miners?.[0]?.brain ?? frame.mineros?.[0]?.brain ?? '—'}</td>
+                  <td>${escA} / 2</td>
+                  <td>🥈${plataA} 🥇${oroA}</td>
+                  <td>${bsA} Bs</td>
+                </tr>
+                <tr class="${!ganaA ? 'ganadora' : ''}">
+                  <td><span class="duel-tag duel-b">■</span> Cuadrilla B</td>
+                  <td class="tag-b">${frame.miners?.[2]?.brain ?? frame.mineros?.[2]?.brain ?? '—'}</td>
+                  <td>${escB} / 2</td>
+                  <td>🥈${plataB} 🥇${oroB}</td>
+                  <td>${bsB} Bs</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="inf-minero-row" style="margin-top:8px;font-size:0.7rem;color:#666">
+              Detalle individual:
+            </div>
+            ${mineros.map((m, i) => {
+                const cuadrilla = m.cuadrilla ?? (m.id < 2 ? 'a' : 'b');
+                const escapado  = !!(m.escaped || m.escapado);
+                const vivo      = m.alive   ?? m.vivo ?? true;
+                const estado    = !vivo ? '☠' : escapado ? '🚪' : '⛏';
+                const plata     = m.silver ?? m.plata ?? 0;
+                const oro       = m.gold   ?? m.oro   ?? 0;
+                const bs        = m.score_bs ?? (escapado ? (plata * 30 + oro * 70) : 0);
+                return `<div class="inf-minero-row">
+                    <span class="duel-tag duel-${cuadrilla}">■</span>
+                    <span class="inf-estado">${estado}</span>
+                    <span class="inf-nombre">M${i + 1}</span>
+                    <span class="inf-minerales">🥈${plata} 🥇${oro}</span>
+                    <span class="inf-bs">${bs} Bs</span>
+                </div>`;
+            }).join('')}`;
+        }
+    }
+
+    mostrarPantalla('pantalla-informe');
+
+    // Música de fin de partida (victoria / derrota)
+    if (esDuel) {
+        _audio.victoria();
+    } else {
+        const escapadosTot = mineros.filter(m => m.escaped || m.escapado).length;
+        if (escapadosTot > 0) _audio.victoria();
+        else                  _audio.derrota();
+    }
+
+    // Liberar recursos 3D
+    _limpiarPartida();
+}
+
+function _limpiarPartida() {
+    window.removeEventListener('resize', _onResize);
+
+    mineroRigs.forEach(r => r.dispose());
+    mineroRigs = [];
+
+    if (tioRig)     { tioRig.dispose();     tioRig     = null; }
+    if (mina3d)     { mina3d.dispose();     mina3d     = null; }
+    if (gestorCams) { gestorCams.dispose(); gestorCams = null; }
+    if (renderer)   { renderer.dispose();   renderer   = null; }
+    director    = null;
+    gestorAnim  = null;
+    ultimoFrame = null;
+    escena      = null;
+    enPausa     = false;
+
+    // Resetear estado de sacudida para la próxima partida
+    _sacudidaX = _sacudidaY = _sacudidaVelX = _sacudidaVelY = _tPisada = 0;
+
+    // Resetear estado de audio (el singleton sigue vivo, solo se reinician rastreadores)
+    _modoTioAnterior    = 0;
+    _turnoAnterior      = -1;
+    _posMinerosAnterior = [];
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// NAVEGACIÓN DE MENÚ
+// ════════════════════════════════════════════════════════════════════════
+
+function _inicializarMenu() {
+    // ── Menú principal ───────────────────────────────────────────────────
+    _on('btn-jugar',   'click', () => { _refrescarReplays(); mostrarPantalla('pantalla-modos'); });
+    _on('btn-como',    'click', () => mostrarPantalla('pantalla-como'));
+    _on('btn-opciones','click', () => mostrarPantalla('pantalla-opciones'));
+    _on('btn-acerca',  'click', () => mostrarPantalla('pantalla-como'));
+
+    // ── Botones con data-volver ──────────────────────────────────────────
+    document.querySelectorAll('[data-volver]').forEach(btn => {
+        btn.addEventListener('click', () => mostrarPantalla(btn.dataset.volver));
+    });
+
+    // ── Modo cards: sincronizar con sel-modo ─────────────────────────────
+    const _actualizarUIModo = (modo) => {
+        const duelConfig   = document.getElementById('duel-config');
+        const replayConfig = document.getElementById('replay-config');
+        const lblBrainA    = document.getElementById('lbl-brain-a');
+        const lblMineros   = document.getElementById('lbl-mineros');
+        const esDuel   = (modo === 'duel');
+        const esReplay = (modo === 'replay');
+        if (duelConfig)   duelConfig.style.display   = esDuel   ? 'flex' : 'none';
+        if (replayConfig) replayConfig.style.display = esReplay ? 'flex' : 'none';
+        if (lblBrainA)    lblBrainA.style.display    = (esDuel || esReplay) ? 'none' : '';
+        if (lblMineros)   lblMineros.style.display   = (esDuel || esReplay) ? 'none' : '';
+    };
+
+    document.querySelectorAll('.modo-card').forEach(card => {
+        card.addEventListener('click', () => {
+            document.querySelectorAll('.modo-card').forEach(c => c.classList.remove('seleccionado'));
+            card.classList.add('seleccionado');
+            const selModo = document.getElementById('sel-modo');
+            if (selModo) selModo.value = card.dataset.modo;
+            _actualizarUIModo(card.dataset.modo);
+        });
+    });
+    // Sincronizar en sentido inverso: cambio en <select> → resalta card
+    const selModoEl = document.getElementById('sel-modo');
+    if (selModoEl) {
+        selModoEl.addEventListener('change', () => {
+            document.querySelectorAll('.modo-card').forEach(c => {
+                c.classList.toggle('seleccionado', c.dataset.modo === selModoEl.value);
+            });
+            _actualizarUIModo(selModoEl.value);
+        });
+    }
+
+    // ── Iniciar partida ──────────────────────────────────────────────────
+    _on('btn-iniciar', 'click', () => {
+        const modo       = _val('sel-modo')     || 'observer';
+        const numMineros = parseInt(_val('sel-mineros') || '1', 10);
+        const seed       = parseInt(_val('inp-seed')    || '42', 10);
+        const epsilon    = parseFloat(_val('inp-epsilon') || '0.05');
+
+        if (modo === 'duel') {
+            const brainA = _val('sel-brain-a2') || '';
+            const brainB = _val('sel-brain-b')  || '';
+            startGame({ modo, seed, brain_a: brainA, brain_b: brainB, epsilon });
+        } else if (modo === 'replay') {
+            const selRep = document.getElementById('sel-replay');
+            const replayPath = selRep?.value || '';
+            if (!replayPath) {
+                alert('No hay replays disponibles todavía. Juega una partida en Modo Observar o Duelo primero.');
+                return;
+            }
+            const optSel = selRep.options[selRep.selectedIndex];
+            const minRep = parseInt(optSel?.dataset?.miners || '3', 10);
+            startGame({ modo, num_mineros: minRep, replay_path: replayPath, seed });
+        } else {
+            const brainId = _val('sel-brain') || null;
+            startGame({ modo, num_mineros: numMineros, seed, brain_id: brainId, epsilon });
+        }
+    });
+
+    // ── Pausa ────────────────────────────────────────────────────────────
+    _on('btn-reanudar', 'click', () => {
+        enPausa = false;
+        net.enviarReanudar();
+        mostrarPantalla('pantalla-partida');
+    });
+    _on('btn-reiniciar', 'click', () => {
+        if (renderer) renderer.setAnimationLoop(null);
+        _desregistrarTeclasPartida();
+        net.disconnect();
+        _limpiarPartida();
+        mostrarPantalla('pantalla-modos');
+    });
+    _on('btn-salir-pausa', 'click', () => {
+        if (renderer) renderer.setAnimationLoop(null);
+        _desregistrarTeclasPartida();
+        net.disconnect();
+        _limpiarPartida();
+        mostrarPantalla('pantalla-menu');
+    });
+    // Opciones desde la pausa: volver a partida al cerrar opciones
+    _on('btn-opciones-pausa', 'click', () => mostrarPantalla('pantalla-opciones'));
+
+    // ── Informe ──────────────────────────────────────────────────────────
+    _on('btn-repetir',     'click', () => mostrarPantalla('pantalla-modos'));
+    _on('btn-cambiar-modo','click', () => mostrarPantalla('pantalla-modos'));
+    _on('btn-volver-menu', 'click', () => mostrarPantalla('pantalla-menu'));
+
+    // ── Pantalla de Opciones ─────────────────────────────────────────────
+    _inicializarOpciones();
+}
+
+// ── Helpers de DOM ───────────────────────────────────────────────────────
+
+function _on(id, evento, cb) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener(evento, cb);
+}
+
+function _val(id) {
+    const el = document.getElementById(id);
+    return el ? el.value : '';
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// OPCIONES
+// ════════════════════════════════════════════════════════════════════════
+
+/**
+ * Inicializa los controles de la pantalla de Opciones:
+ * presets de calidad, sacudida, parpadeo, viñeta y tick.
+ */
+function _inicializarOpciones() {
+    // ── Presets de calidad ───────────────────────────────────────────────
+    document.querySelectorAll('.btn-preset').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.btn-preset').forEach(b => b.classList.remove('activo'));
+            btn.classList.add('activo');
+            _opciones.preset = btn.dataset.preset;
+        });
+    });
+
+    // ── Sacudida de cámara ───────────────────────────────────────────────
+    const sliderSacudida = document.getElementById('opt-sacudida');
+    const valSacudida    = document.getElementById('opt-sacudida-val');
+    if (sliderSacudida) {
+        sliderSacudida.addEventListener('input', () => {
+            _opciones.sacudida = parseFloat(sliderSacudida.value);
+            if (valSacudida) valSacudida.textContent = `×${_opciones.sacudida.toFixed(1)}`;
+        });
+    }
+
+    // ── Parpadeo de linternas ────────────────────────────────────────────
+    const chkParpadeo = document.getElementById('opt-parpadeo');
+    if (chkParpadeo) {
+        chkParpadeo.addEventListener('change', () => {
+            _opciones.parpadeo = chkParpadeo.checked;
+        });
+    }
+
+    // ── Viñeta ───────────────────────────────────────────────────────────
+    const chkVineta = document.getElementById('opt-vineta');
+    if (chkVineta) {
+        chkVineta.addEventListener('change', () => {
+            _opciones.vineta = chkVineta.checked;
+            const vineta = document.getElementById('vineta');
+            if (vineta && !_opciones.vineta) vineta.style.opacity = '0';
+        });
+    }
+
+    // ── Tick base ────────────────────────────────────────────────────────
+    const sliderTick = document.getElementById('opt-tick');
+    const valTick    = document.getElementById('opt-tick-val');
+    if (sliderTick) {
+        sliderTick.addEventListener('input', () => {
+            const v = parseInt(sliderTick.value, 10);
+            if (valTick) valTick.textContent = `${v} ms`;
+            tickMs = v;
+            // Comunicar al servidor si hay partida activa
+            if (net && ultimoFrame) net.enviarVelocidad(450 / v);
+        });
+    }
+
+    // ── Iniciar AudioContext en primer gesto (política del navegador) ─────
+    const _iniciarAudioPrimerGesto = () => {
+        _audio.iniciar();
+        document.removeEventListener('click',   _iniciarAudioPrimerGesto);
+        document.removeEventListener('keydown', _iniciarAudioPrimerGesto);
+    };
+    document.addEventListener('click',   _iniciarAudioPrimerGesto);
+    document.addEventListener('keydown', _iniciarAudioPrimerGesto);
+}
+
+// ════════════════════════════════════════════════════════════════════════
+// ARRANQUE
+// ════════════════════════════════════════════════════════════════════════
+
+document.addEventListener('DOMContentLoaded', async () => {
+    _inicializarMenu();
+    await cargarDatos();
+    // El fondo 3D del menú se activa en mostrarPantalla('pantalla-menu')
+    // que es llamado por cargarDatos() al terminar con éxito.
+});

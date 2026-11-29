@@ -60,6 +60,25 @@ class Accion(IntEnum):
     SOLTAR_CARGA    = 6
 
 
+# Pasos cardinales directos (solo para control humano libre, fuera de la Tabla Q)
+PASO_NORTE = 10
+PASO_SUR   = 11
+PASO_ESTE  = 12
+PASO_OESTE = 13
+_PASO_CARDINAL = {
+    PASO_NORTE: (-1, 0),
+    PASO_SUR:   (1, 0),
+    PASO_ESTE:  (0, 1),
+    PASO_OESTE: (0, -1),
+}
+_DIR_LETRA = {
+    "N": (-1, 0),
+    "S": (1, 0),
+    "E": (0, 1),
+    "O": (0, -1),
+}
+
+
 # ---------------------------------------------------------------------------
 # Estado del minero
 # ---------------------------------------------------------------------------
@@ -172,18 +191,29 @@ class MinaEnv:
         num_mineros: int = 3,
         mapa_seed: int | None = None,
         shaping_potencial: bool = False,
+        max_steps: int | None = None,
+        salida: tuple[int, int] | None = None,
+        ofrenda_obligatoria: bool = False,
+        distribuir_spawn: bool = False,
     ) -> None:
         self._dif = DIFICULTADES[dificultad]
         self._seed = seed
         self._num_mineros = num_mineros
         self._mapa_seed = mapa_seed
         self._shaping = shaping_potencial
+        self._max_steps: int = max_steps if max_steps is not None else MAX_STEPS
+        self._salida_cfg: tuple[int, int] | None = salida
+        self._salida: tuple[int, int] = (1, 1)
+        self._ofrenda_obligatoria: bool = ofrenda_obligatoria
+        self._distribuir_spawn: bool = distribuir_spawn
 
         self._rng: random.Random = random.Random(seed)
         self._mapa: MapaInfo | None = None
         self._mineros: dict[int, EstadoMinero] = {}
         self._turno: int = 0
         self._ofrenda_turnos: int = 0
+        self._turnos_sin_ofrenda: int = 0
+        self._supay_ofendido: bool = False
         self._botín_soltado: list[tuple[int, int, int]] = []
         self._vetas_disponibles: dict[tuple[int, int], int] = {}
         self._done: bool = False
@@ -204,6 +234,17 @@ class MinaEnv:
         self._mapa = cargar_mapa(self._mapa_seed)
         grid = self._mapa.grid
 
+        # Meta de salida: extremo opuesto si se configuró y es transitable, si no bocamina
+        if (
+            self._salida_cfg is not None
+            and 0 <= self._salida_cfg[0] < grid.shape[0]
+            and 0 <= self._salida_cfg[1] < grid.shape[1]
+            and int(grid[self._salida_cfg[0], self._salida_cfg[1]]) in _TRANSITABLE
+        ):
+            self._salida = self._salida_cfg
+        else:
+            self._salida = self._mapa.bocamina
+
         self._vetas_disponibles = {}
         for pos in self._mapa.plata:
             self._vetas_disponibles[pos] = int(Celda.PLATA)
@@ -213,14 +254,27 @@ class MinaEnv:
         self._botín_soltado = []
         self._turno = 0
         self._ofrenda_turnos = 0
+        self._turnos_sin_ofrenda = 0
+        self._supay_ofendido = False
         self._done = False
 
         boc = self._mapa.bocamina
+        spawns_posibles = [boc]
+        if self._distribuir_spawn:
+            for cand in [(boc[0], boc[1] + 1), (boc[0] + 1, boc[1]), (boc[0], boc[1] + 2)]:
+                if (
+                    0 <= cand[0] < grid.shape[0]
+                    and 0 <= cand[1] < grid.shape[1]
+                    and int(grid[cand[0], cand[1]]) in _TRANSITABLE
+                ):
+                    spawns_posibles.append(cand)
+
         self._mineros = {}
         for i in range(self._num_mineros):
+            sp = spawns_posibles[i % len(spawns_posibles)]
             self._mineros[i] = EstadoMinero(
-                id=i, fila=boc[0], col=boc[1],
-                en_bocamina_inicio=True,   # empiezan en bocamina; no escapan aún
+                id=i, fila=sp[0], col=sp[1],
+                en_bocamina_inicio=(self._salida == boc),
             )
 
         self._tio.reset(grid)
@@ -258,20 +312,25 @@ class MinaEnv:
             if not minero.activo() or minero.move_cooldown > 0:
                 continue
             accion_id = acciones.get(mid, int(Accion.RUMBO_BOCAMINA))
-            r = self._ejecutar_accion(minero, Accion(accion_id), grid, eventos)
+            if accion_id is None:
+                # Espera voluntaria (ej. jugador humano sin input o presionando Espacio)
+                minero.k_pasos += 1
+                continue
+            if accion_id in _PASO_CARDINAL:
+                r = self._ejecutar_paso_directo(minero, *_PASO_CARDINAL[accion_id], grid, eventos)
+            else:
+                r = self._ejecutar_accion(minero, Accion(accion_id), grid, eventos)
             recompensas[mid] += r
             minero.r_acumulada += r
             minero.k_pasos += 1
 
         # ----------------------------------------------------------------
-        # Paso 3: Escapes
-        # Un minero escapa si está en la bocamina Y no es su posición inicial
-        # intocada (en_bocamina_inicio se borra al primer movimiento real).
+        # Paso 3: Escapes (al llegar a self._salida)
         # ----------------------------------------------------------------
         for mid, minero in self._mineros.items():
             if not minero.activo():
                 continue
-            if (minero.fila, minero.col) == self._mapa.bocamina and not minero.en_bocamina_inicio:
+            if (minero.fila, minero.col) == self._salida and not minero.en_bocamina_inicio:
                 r_escape = self._resolver_escape(minero)
                 recompensas[mid] += r_escape
                 minero.r_acumulada += r_escape
@@ -289,6 +348,13 @@ class MinaEnv:
         # Decrementar ofrenda (ya activa; NO decrementar en el turno de activación)
         if self._ofrenda_turnos > 0:
             self._ofrenda_turnos -= 1
+            self._turnos_sin_ofrenda = 0
+            self._supay_ofendido = False
+        elif self._ofrenda_obligatoria:
+            self._turnos_sin_ofrenda += 1
+            if self._turnos_sin_ofrenda == 25 and not self._supay_ofendido:
+                self._supay_ofendido = True
+                eventos.append("¡El Supay se ofendió por falta de ofrenda!")
 
         # Decrementar cooldowns de movimiento
         for minero in self._mineros.values():
@@ -296,7 +362,7 @@ class MinaEnv:
                 minero.move_cooldown -= 1
 
         # ----------------------------------------------------------------
-        # Paso 5: Movimiento del Tío
+        # Paso 5: Movimiento del Tío / Supay (IA FSM o jugador humano)
         # ----------------------------------------------------------------
         mineros_info = [
             {
@@ -312,9 +378,12 @@ class MinaEnv:
         tio_fila_prev = self._tio.fila
         tio_col_prev = self._tio.col
 
-        t_fila, t_col, t_modo, t_eventos = self._tio.step(
-            mineros_info, self._ofrenda_turnos > 0
-        )
+        if comando_tio is not None:
+            t_fila, t_col, t_modo, t_eventos = self._ejecutar_comando_tio(comando_tio, grid)
+        else:
+            t_fila, t_col, t_modo, t_eventos = self._tio.step(
+                mineros_info, self._ofrenda_turnos > 0, supay_ofendido=self._supay_ofendido
+            )
         eventos.extend(t_eventos)
 
         # ----------------------------------------------------------------
@@ -362,7 +431,7 @@ class MinaEnv:
         todos_salieron = all(
             not m.vivo or m.escapado for m in self._mineros.values()
         )
-        truncado = self._turno >= MAX_STEPS
+        truncado = self._turno >= self._max_steps
         self._done = todos_salieron or truncado
 
         info: dict[str, Any] = {
@@ -394,6 +463,9 @@ class MinaEnv:
             "turno": self._turno,
             "done": self._done,
             "ofrenda_turnos": self._ofrenda_turnos,
+            "supay_ofendido": self._supay_ofendido,
+            "turnos_sin_ofrenda": self._turnos_sin_ofrenda,
+            "salida": list(self._salida),
             "mineros": [
                 {
                     "id": m.id,
@@ -559,6 +631,85 @@ class MinaEnv:
         minero.move_cooldown = minero.turnos_por_casilla - 1
         # Al moverse, ya no está en la posición inicial de bocamina
         minero.en_bocamina_inicio = False
+        return self._post_movimiento(minero, eventos)
+
+    def _ejecutar_paso_directo(
+        self,
+        minero: EstadoMinero,
+        dr: int,
+        dc: int,
+        grid: np.ndarray,
+        eventos: list[str],
+    ) -> float:
+        """Mueve 1 casilla en dirección cardinal directa (control humano)."""
+        nr, nc = minero.fila + dr, minero.col + dc
+        if not (0 <= nr < grid.shape[0] and 0 <= nc < grid.shape[1] and int(grid[nr, nc]) in _TRANSITABLE):
+            eventos.append(f"pared:{minero.id}")
+            return 0.0
+        minero.fila, minero.col = nr, nc
+        minero.move_cooldown = minero.turnos_por_casilla - 1
+        minero.en_bocamina_inicio = False
+        return self._post_movimiento(minero, eventos)
+
+    def _ejecutar_comando_tio(
+        self,
+        cmd: dict,
+        grid: np.ndarray,
+    ) -> tuple[int, int, int, list[str]]:
+        """Ejecuta el comando directo del jugador humano en Modo Supay."""
+        from backend.config import EstadoTio
+        tio = self._tio
+        eventos: list[str] = []
+        if tio.charge_cd > 0:
+            tio.charge_cd -= 1
+
+        tipo = cmd.get("tipo", "IDLE")
+        dir_key = cmd.get("dir", "N")
+        dr, dc = _DIR_LETRA.get(dir_key, (-1, 0))
+
+        if tipo == "MOVE":
+            nr, nc = tio.fila + dr, tio.col + dc
+            if 0 <= nr < grid.shape[0] and 0 <= nc < grid.shape[1] and int(grid[nr, nc]) in _TRANSITABLE:
+                tio.fila, tio.col = nr, nc
+            else:
+                eventos.append("supay_pared")
+            tio.modo = EstadoTio.PATRULLANDO
+
+        elif tipo == "CHARGE":
+            if self._ofrenda_turnos > 0:
+                eventos.append("ofrenda_impide_embestida")
+            elif tio.charge_cd > 0:
+                eventos.append("embestida_enfriando")
+            else:
+                for _ in range(2):
+                    nr, nc = tio.fila + dr, tio.col + dc
+                    if 0 <= nr < grid.shape[0] and 0 <= nc < grid.shape[1] and int(grid[nr, nc]) in _TRANSITABLE:
+                        tio.fila, tio.col = nr, nc
+                    else:
+                        break
+                tio.charge_cd = self._dif.embestida_cooldown
+                tio.modo = EstadoTio.PERSIGUIENDO
+                eventos.append("embestida")
+
+        elif tipo == "ROAR":
+            tio.modo = EstadoTio.ALERTADO
+            eventos.append("rugido")
+            alcance = 1 if self._ofrenda_turnos > 0 else 3
+            for m in self._mineros.values():
+                if m.activo() and abs(m.fila - tio.fila) + abs(m.col - tio.col) <= alcance:
+                    m.move_cooldown += 1
+
+        elif tipo == "DARKNESS":
+            eventos.append("oscuridad")
+            alcance = 2 if self._ofrenda_turnos > 0 else 5
+            for m in self._mineros.values():
+                if m.activo() and abs(m.fila - tio.fila) + abs(m.col - tio.col) <= alcance:
+                    m.linterna_on = False
+
+        return tio.fila, tio.col, int(tio.modo), eventos
+
+    def _post_movimiento(self, minero: EstadoMinero, eventos: list[str]) -> float:
+        """Resuelve recolección de vetas o botín soltado tras moverse."""
 
         recompensa = 0.0
         nueva_pos = (minero.fila, minero.col)
@@ -608,7 +759,7 @@ class MinaEnv:
         pos = (minero.fila, minero.col)
 
         if accion == Accion.RUMBO_BOCAMINA:
-            return self._mapa.bocamina
+            return self._salida
 
         if accion == Accion.RUMBO_ALTAR:
             return self._mas_cercano(pos, self._mapa.altares)
@@ -666,9 +817,12 @@ class MinaEnv:
             eventos.append(f"invalido:{minero.id}")
             return Recompensa.ACCION_INVALIDA
 
-        # Activar ofrenda: el contador empieza en ofrenda_duracion y se
-        # decrementa a partir del SIGUIENTE turno (paso 4).
-        self._ofrenda_turnos = self._dif.ofrenda_duracion
+        # Activar ofrenda con duracion+1 para que el decremento de paso 4
+        # (en este mismo turno) lo deje en exactamente duracion turnos efectivos.
+        # Así los 15 turnos de protección comienzan el turno SIGUIENTE al de ofrenda.
+        self._ofrenda_turnos = self._dif.ofrenda_duracion + 1
+        self._turnos_sin_ofrenda = 0
+        self._supay_ofendido = False
         eventos.append(f"ofrendó:{minero.id}")
         return Recompensa.OFRENDAR
 
@@ -820,3 +974,7 @@ class MinaEnv:
     @property
     def tio(self):
         return self._tio
+
+    def encode_state(self, minero: "EstadoMinero") -> int:
+        """Wrapper público: devuelve el índice de estado del minero."""
+        return self._observar_minero(minero)["estado_idx"]

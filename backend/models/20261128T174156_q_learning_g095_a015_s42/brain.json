@@ -1,0 +1,18 @@
+{
+  "id": "ofrenda_audaz_20261128T174156_q_learning_g095_a015_s42",
+  "nombre_visible": "ofrenda_audaz",
+  "algoritmo": "q_learning",
+  "descripcion_leyenda": "Aprendiz",
+  "checkpoint": "final",
+  "episodio": 150,
+  "config_hash": "86cafddd69a83608",
+  "run_id": "20261128T174156_q_learning_g095_a015_s42",
+  "hiperparametros": {
+    "alpha": 0.15,
+    "gamma": 0.95,
+    "epsilon_start": 1.0,
+    "epsilon_min": 0.05,
+    "epsilon_decay_fraction": 0.6,
+    "n_episodios": 150
+  }
+}

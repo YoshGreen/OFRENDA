@@ -115,17 +115,15 @@ class TioFSM:
         self,
         mineros: list[dict],      # lista de {fila, col, nivel_carga, linterna_on, vivo, escapado}
         ofrenda_activa: bool,
+        supay_ofendido: bool = False,
     ) -> tuple[int, int, EstadoTio, list[str]]:
         """
-        Ejecuta un turno del Tío.
+        Ejecuta un turno del Tío / Supay.
 
         Args:
             mineros: información de cada minero vivo y no escapado.
             ofrenda_activa: True si hay ofrenda vigente.
-
-        Returns:
-            (nueva_fila, nueva_col, nuevo_modo, eventos)
-            eventos: lista de strings como ["embestida", "rugido"]
+            supay_ofendido: True si pasaron muchos turnos sin ofrenda.
         """
         assert self._grid is not None, "Llama reset() antes de step()"
         grid = self._grid
@@ -142,7 +140,7 @@ class TioFSM:
         ]
 
         # --- Detección ---
-        objetivo = self._detectar(mineros_activos, ofrenda_activa)
+        objetivo = self._detectar(mineros_activos, ofrenda_activa, supay_ofendido)
 
         # --- Transiciones de estado ---
         if self.modo == EstadoTio.PATRULLANDO:
@@ -173,7 +171,7 @@ class TioFSM:
 
         # --- Movimiento según estado ---
         if self.modo == EstadoTio.PATRULLANDO:
-            self._mover_patrulla(grid)
+            self._mover_patrulla(grid, mineros_activos, supay_ofendido)
 
         elif self.modo == EstadoTio.ALERTADO:
             if self._alerta_pos:
@@ -212,6 +210,7 @@ class TioFSM:
         self,
         mineros: list[dict],
         ofrenda_activa: bool,
+        supay_ofendido: bool = False,
     ) -> dict | None:
         """
         Devuelve el minero más cercano detectado (por ruido o visión),
@@ -222,6 +221,7 @@ class TioFSM:
 
         mejor: dict | None = None
         mejor_dist: float = float("inf")
+        bonus_ofensa = 3 if (supay_ofendido and not ofrenda_activa) else 0
 
         for m in mineros:
             dist = self._distancia_bfs(self._grid, (self.fila, self.col), (m["fila"], m["col"]))
@@ -230,7 +230,7 @@ class TioFSM:
 
             nivel = m.get("nivel_carga", 0)
             linterna = m.get("linterna_on", True)
-            radio_ruido_base = CARGA_TABLA[min(nivel, 3)][1]
+            radio_ruido_base = CARGA_TABLA[min(nivel, 3)][1] + bonus_ofensa
             radio_ruido = int(radio_ruido_base * self._agresividad)
             if ofrenda_activa:
                 radio_ruido = max(1, radio_ruido // 2)
@@ -239,9 +239,8 @@ class TioFSM:
             detectado_ruido = dist <= radio_ruido
 
             # Detección por visión (linterna)
-            radio_vision = TIO_VER_DISTANCIA_OFRENDA if ofrenda_activa else TIO_VER_DISTANCIA
+            radio_vision = (TIO_VER_DISTANCIA_OFRENDA if ofrenda_activa else TIO_VER_DISTANCIA + bonus_ofensa)
             radio_vision = int(radio_vision * self._agresividad)
-            prob_vision = 1.0 if linterna else TIO_LINTERNA_APAGADA_DETECCION
             detectado_vision = linterna and dist <= radio_vision
             if not linterna and dist <= radio_vision:
                 detectado_vision = self._rng.random() < TIO_LINTERNA_APAGADA_DETECCION
@@ -271,54 +270,61 @@ class TioFSM:
                 break
             self.fila, self.col = siguiente
 
-    def _mover_patrulla(self, grid: np.ndarray) -> None:
+    def _mover_patrulla(
+        self,
+        grid: np.ndarray,
+        mineros_activos: list[dict] | None = None,
+        supay_ofendido: bool = False,
+    ) -> None:
         """
-        Patrulla sesgada hacia zona profunda y vetas de oro.
-        15 % de prob de quedarse quieto.
+        Patrulla toda la mina. Si el Supay está ofendido por falta de ofrenda,
+        no se detiene y acecha directamente hacia las zonas con mineros.
         """
-        if self._rng.random() < TIO_QUIETO_PROB:
+        if not supay_ofendido and self._rng.random() < TIO_QUIETO_PROB:
             return
 
-        # Si no hay waypoint o ya llegó, elegir nuevo
-        if self._waypoint is None or (self.fila, self.col) == self._waypoint:
-            self._waypoint = self._elegir_waypoint(grid)
+        # Si está ofendido o llegó al waypoint, elegir nuevo (cazando por todo el mapa)
+        if supay_ofendido and mineros_activos and self._rng.random() < 0.70:
+            objetivo_m = self._rng.choice(mineros_activos)
+            self._waypoint = (objetivo_m["fila"], objetivo_m["col"])
+        elif self._waypoint is None or (self.fila, self.col) == self._waypoint:
+            self._waypoint = self._elegir_waypoint(grid, mineros_activos, supay_ofendido)
 
         if self._waypoint:
             siguiente = paso_siguiente(grid, (self.fila, self.col), self._waypoint)
             if siguiente:
                 self.fila, self.col = siguiente
             else:
-                self._waypoint = None   # camino bloqueado; re-elegir en siguiente turno
+                self._waypoint = None
 
-    def _elegir_waypoint(self, grid: np.ndarray) -> tuple[int, int] | None:
+    def _elegir_waypoint(
+        self,
+        grid: np.ndarray,
+        mineros_activos: list[dict] | None = None,
+        supay_ofendido: bool = False,
+    ) -> tuple[int, int] | None:
         """
-        Elige un waypoint de patrulla con sesgo hacia zona profunda y vetas de oro.
-        70 % zona profunda (fila ≥ 16), 30 % zona media (fila 8-15).
+        Elige un waypoint de patrulla recorriendo toda la mina (incluyendo altares
+        y rutas de mineros, sin quedar encerrado solo en el fondo).
         """
-        # Recopilar candidatos
+        if mineros_activos and self._rng.random() < (0.75 if supay_ofendido else 0.35):
+            objetivo_m = self._rng.choice(mineros_activos)
+            return (objetivo_m["fila"], objetivo_m["col"])
+
+        todos: list[tuple[int, int]] = []
         candidatos_profunda: list[tuple[int, int]] = []
-        candidatos_media: list[tuple[int, int]] = []
         for r in range(FILAS):
             for c in range(COLS):
                 if int(grid[r, c]) in _TRANSITABLE and (r, c) != (self.fila, self.col):
-                    if r >= 16:
+                    todos.append((r, c))
+                    if r >= TIO_FILA_ZONA_MEDIA:
                         candidatos_profunda.append((r, c))
-                    elif r >= TIO_FILA_ZONA_MEDIA:
-                        candidatos_media.append((r, c))
 
-        zona = candidatos_profunda if (
-            candidatos_profunda and self._rng.random() < 0.7
-        ) else candidatos_media
-
-        if not zona:
-            zona = candidatos_profunda + candidatos_media
-        if not zona:
+        if not todos:
             return None
 
-        # Sesgo adicional a vetas de oro
-        oro_waypoints = [(r, c) for r, c in zona if int(grid[r, c]) == int(Celda.ORO)]
-        if oro_waypoints and self._rng.random() < 0.4:
-            return self._rng.choice(oro_waypoints)
+        # 50% cualquier pasillo/altar/veta de todo el mapa, 50% zona media/profunda
+        zona = todos if self._rng.random() < 0.5 else (candidatos_profunda or todos)
         return self._rng.choice(zona)
 
     # ------------------------------------------------------------------

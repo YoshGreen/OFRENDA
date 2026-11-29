@@ -1,0 +1,394 @@
+/**
+ * cameras.js — Gestor de cámaras de El Tío de la Mina
+ *
+ * Cámaras disponibles:
+ *   cam0  — Orbital panorámica (OrbitControls), niebla suave
+ *   cam1-3 — Primera persona de cada minero (y=1.55 m)
+ *   camT  — Primera persona de El Tío (y=3.2 m)
+ *
+ * Teclas (registrar listener en main.js):
+ *   0 → orbital,  1/2/3 → minero id,  T → Tío,  Tab → siguiente vivo,  C → director
+ *
+ * Niebla:
+ *   Orbital → FogExp2 density=0.02
+ *   FP      → FogExp2 density=0.075
+ */
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { LinternaFP } from './linterna_fp.js';
+
+/** Altura del ojo del minero en metros */
+const Y_OJO_MINERO = 1.55;
+/** Altura del ojo del Tío en metros */
+const Y_OJO_TIO = 3.2;
+/** Densidad de niebla en modo orbital */
+const NIEBLA_ORBIT = 0.02;
+/** Densidad de niebla en modo primera persona */
+const NIEBLA_FP = 0.075;
+
+/** Acumuladores para head-bob (reutilizados, sin new en loop) */
+const _HEAD_BOB_FREQ  = 1.6;   // Hz (ciclos por segundo)
+const _HEAD_BOB_AMP_Y = 0.025; // metros arriba/abajo
+const _HEAD_BOB_AMP_X = 0.012; // metros lateral
+
+export class GestorCamaras {
+    /**
+     * @param {THREE.WebGLRenderer} renderer
+     * @param {THREE.Scene}         escena
+     * @param {import('../actors/minero_rig.js').MineroRig[]} mineros - Array de MineroRig
+     * @param {import('../actors/tio_rig.js').TioRig}         tio
+     * @param {import('../world/mina_3d.js').Mina3D}          mina3d
+     */
+    constructor(renderer, escena, mineros, tio, mina3d) {
+        this._renderer = renderer;
+        this._escena = escena;
+        this._mineros = mineros;
+        this._tio = tio;
+        this._mina3d = mina3d;
+
+        const fov = 70;
+        const aspect = renderer.domElement.clientWidth / renderer.domElement.clientHeight;
+        const near = 0.1;
+        const nearFP = 0.04;
+        const far = 300;
+
+        // ── Cámara 0: Orbital ────────────────────────────────────────────
+        this._cam0 = new THREE.PerspectiveCamera(55, aspect, near, far);
+        // Perspectiva elevada con ángulo para distinguir corredores, mineros y El Tío en 3D
+        this._cam0.position.set(24, 70, 24.1);
+        this._controls = new OrbitControls(this._cam0, renderer.domElement);
+        this._controls.enableDamping = true;
+        this._controls.dampingFactor = 0.08;
+        this._controls.minDistance = 4;
+        this._controls.maxDistance = 110;
+        this._controls.maxPolarAngle = Math.PI / 2.02;
+        this._controls.target.set(24, 0, 24); // centro del mapa 24×24
+
+        // ── Cámaras FP: minero 0, 1, 2, 3 (en escena para renderizar viewmodel/luces) ──
+        this._camsFP = Array.from({ length: 4 }, () => {
+            const c = new THREE.PerspectiveCamera(fov, aspect, nearFP, far);
+            c.rotation.order = 'YXZ';
+            escena.add(c);
+            return c;
+        });
+
+        // ── Viewmodel realista de mano + linterna FP ──────────────────────
+        const sombrasActivas = !!renderer.shadowMap?.enabled;
+        const mapSize = renderer.getPixelRatio() > 1.6 ? 1024 : 512;
+        this._linternaFP = new LinternaFP(sombrasActivas, mapSize);
+        this._linternaFP.grupo.visible = false;
+
+        // ── Cámara FP: Supay (El Tío) + visión nocturna demoníaca ─────────
+        this._camTio = new THREE.PerspectiveCamera(fov, aspect, nearFP, far);
+        this._camTio.rotation.order = 'YXZ';
+        this._luzVisionTio = new THREE.PointLight(0xff5a3a, 1.15, 16.0, 1.25);
+        this._luzVisionTio.visible = false;
+        this._camTio.add(this._luzVisionTio);
+        escena.add(this._camTio);
+
+        // ── Estado libre de cámara primera persona (Mouse / Flechas) ─────
+        this._fpYaw   = 0;
+        this._fpPitch = 0;
+        this._arrastrando = false;
+        this._ultimoMouseX = 0;
+        this._ultimoMouseY = 0;
+        this._ultimoGiroManualMs = 0;
+        this._controlHumano = false;
+        this._controlTio    = false;
+        this._registrarMouseFP(renderer.domElement);
+
+        // ── Reutilización de objetos en tick ─────────────────────────────
+        this._lookWork = new THREE.Vector3();
+        this._quatWork = new THREE.Quaternion();
+        /** Tiempo acumulado para el head-bob */
+        this._tBob = 0;
+
+        // ── Estado ───────────────────────────────────────────────────────
+        /** 0 = orbital, 1-3 = minero id, 't' = tío */
+        this._idActual = 0;
+        this._camActual = this._cam0;
+        this._modoDirector = false;
+
+        // Niebla inicial (orbital)
+        mina3d.setNieblaOrbit();
+    }
+
+    // ────────────────────────────────────────────────────────────────────
+    // GETTERS
+    // ────────────────────────────────────────────────────────────────────
+
+    /** Cámara activa */
+    get camActual() { return this._camActual; }
+
+    /** True si la cámara activa es la orbital */
+    get esOrbit() { return this._idActual === 0; }
+
+    /** True si el modo director está activo */
+    get modoDirector() { return this._modoDirector; }
+
+    /** Ángulo yaw actual de la cámara en primera persona (radianes) */
+    get yawActual() { return this._fpYaw; }
+
+    /** Configura qué actor controla manualmente el jugador (para no auto-orientar su cámara). */
+    setModoControl(controlHumano, controlTio) {
+        this._controlHumano = !!controlHumano;
+        this._controlTio    = !!controlTio;
+    }
+
+    /** Rota la cámara primera persona manualmente (por teclado o mouse). */
+    rotarFP(dYaw, dPitch = 0) {
+        this._fpYaw += dYaw;
+        this._fpPitch = THREE.MathUtils.clamp(
+            this._fpPitch + dPitch,
+            -Math.PI * 0.44,
+            Math.PI * 0.44
+        );
+        this._ultimoGiroManualMs = performance.now();
+    }
+
+    _registrarMouseFP(canvas) {
+        this._onMouseDown = (e) => {
+            if (this._controls.enabled) return;
+            this._arrastrando = true;
+            this._ultimoMouseX = e.clientX;
+            this._ultimoMouseY = e.clientY;
+            if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+                try {
+                    const p = canvas.requestPointerLock();
+                    if (p && typeof p.catch === 'function') p.catch(() => {});
+                } catch (_) {}
+            }
+        };
+        this._onMouseUp = () => { this._arrastrando = false; };
+        this._onMouseMove = (e) => {
+            if (this._controls.enabled) return;
+            const locked = (document.pointerLockElement === canvas);
+            if (!locked && !this._arrastrando) return;
+            const dx = locked ? (e.movementX || 0) : (e.clientX - this._ultimoMouseX);
+            const dy = locked ? (e.movementY || 0) : (e.clientY - this._ultimoMouseY);
+            this._ultimoMouseX = e.clientX;
+            this._ultimoMouseY = e.clientY;
+            const sens = 0.0028;
+            this.rotarFP(-dx * sens, -dy * sens);
+        };
+        canvas.addEventListener('mousedown', this._onMouseDown);
+        window.addEventListener('mouseup', this._onMouseUp);
+        window.addEventListener('mousemove', this._onMouseMove);
+    }
+
+    dispose() {
+        const canvas = this._renderer?.domElement;
+        if (canvas && this._onMouseDown) canvas.removeEventListener('mousedown', this._onMouseDown);
+        if (this._onMouseUp) window.removeEventListener('mouseup', this._onMouseUp);
+        if (this._onMouseMove) window.removeEventListener('mousemove', this._onMouseMove);
+        if (document.pointerLockElement === canvas && document.exitPointerLock) {
+            try { document.exitPointerLock(); } catch (_) {}
+        }
+        this._linternaFP?.dispose();
+        this._luzVisionTio?.dispose();
+        this._camsFP?.forEach(c => this._escena?.remove(c));
+        if (this._camTio) this._escena?.remove(this._camTio);
+        this._controls?.dispose();
+    }
+
+    // ────────────────────────────────────────────────────────────────────
+    // CONTROL DE CÁMARA
+    // ────────────────────────────────────────────────────────────────────
+
+    /**
+     * Cambia la cámara activa.
+     * @param {number|string} id - 0=orbital, 1-3=minero, 't'=Tío, 'tab'=siguiente, 'c'=director
+     */
+    setCamara(id) {
+        if (id === 'tab') { this.siguiente(); return; }
+        if (id === 'c') { this._toggleDirector(); return; }
+
+        this._idActual = id;
+
+        // Restaurar cuerpos visibles antes de cambiar de cámara
+        this._mineros.forEach(r => {
+            if (r.setVistaPrimeraPersona) r.setVistaPrimeraPersona(false);
+            if (r.setVisibleCabeza) r.setVisibleCabeza(true);
+        });
+        if (this._tio?.setVistaPrimeraPersona) {
+            this._tio.setVistaPrimeraPersona(false);
+        }
+        this._luzVisionTio.visible = false;
+        this._linternaFP.grupo.visible = false;
+
+        if (id === 0) {
+            this._camActual = this._cam0;
+            this._controls.enabled = true;
+            this._mina3d.setNieblaOrbit();
+        } else if (id === 't') {
+            this._camActual = this._camTio;
+            this._controls.enabled = false;
+            this._mina3d.setNieblaTioFP();
+            if (this._tio?.setVistaPrimeraPersona) {
+                this._tio.setVistaPrimeraPersona(true);
+            }
+            this._luzVisionTio.visible = true;
+            if (!this._controlTio && this._tio) {
+                this._fpYaw = this._tio._targetYaw ?? this._tio._grupo?.rotation.y ?? 0;
+                this._fpPitch = 0;
+                this._ultimoGiroManualMs = 0;
+            }
+        } else {
+            const idx = Number(id) - 1;
+            const camFP = this._camsFP[idx];
+            this._camActual = camFP ?? this._cam0;
+            this._controls.enabled = false;
+            this._mina3d.setNieblaFP();
+            if (this._mineros[idx]?.setVistaPrimeraPersona) {
+                this._mineros[idx].setVistaPrimeraPersona(true);
+            }
+            if (!this._controlHumano && this._mineros[idx]) {
+                this._fpYaw = this._mineros[idx]._targetYaw ?? this._mineros[idx].yaw ?? 0;
+                this._fpPitch = 0;
+                this._ultimoGiroManualMs = 0;
+            }
+            if (camFP) {
+                camFP.add(this._linternaFP.grupo);
+                this._linternaFP.grupo.visible = true;
+                this._linternaFP.resetearInercia();
+            }
+        }
+
+        this._actualizar_aspect();
+    }
+
+    /**
+     * Avanza al siguiente minero vivo (tecla Tab).
+     */
+    siguiente() {
+        const actual = typeof this._idActual === 'number' && this._idActual >= 1
+            ? this._idActual
+            : 1;
+
+        for (let i = 1; i <= this._mineros.length; i++) {
+            const candidato = ((actual - 1 + i) % this._mineros.length) + 1;
+            const minero = this._mineros[candidato - 1];
+            if (minero && minero.estaVivo && !minero.escapado) {
+                this.setCamara(candidato);
+                return;
+            }
+        }
+        // Si ninguno vivo, volver a orbital
+        this.setCamara(0);
+    }
+
+    /**
+     * Actualiza posición/orientación de las cámaras FP y los OrbitControls.
+     * @param {Object} frame - Último frame del servidor
+     * @param {number} dt    - Delta time en segundos
+     */
+    actualizar(frame, dt) {
+        this._tBob += dt;
+
+        // Orbital: solo actualizar controles
+        if (this._controls.enabled) {
+            this._controls.update();
+            return;
+        }
+
+        // ── Cámaras FP mineros ───────────────────────────────────────────
+        if (frame && frame.mineros) {
+            frame.mineros.forEach((m, i) => {
+                const rig = this._mineros[i];
+                if (!rig || !rig.estaVivo || rig.escapado) {
+                    if (this._idActual === i + 1) {
+                        this._linternaFP.grupo.visible = false;
+                    }
+                    return;
+                }
+                const cam = this._camsFP[i];
+                if (!cam) return;
+
+                const pv = rig.puntoVista;
+
+                // Head-bob: frecuencia proporcional a si el minero se mueve
+                const moviendo = rig.estaMoviendo ?? false;
+                const ampY = moviendo ? _HEAD_BOB_AMP_Y : _HEAD_BOB_AMP_Y * 0.15;
+                const ampX = moviendo ? _HEAD_BOB_AMP_X : _HEAD_BOB_AMP_X * 0.15;
+                const bobY = Math.sin(this._tBob * _HEAD_BOB_FREQ * Math.PI * 2) * ampY;
+                const bobX = Math.sin(this._tBob * _HEAD_BOB_FREQ * Math.PI) * ampX;
+
+                cam.position.set(pv.x + bobX, pv.y + bobY, pv.z);
+                if (this._idActual === i + 1) {
+                    const sinGiroReciente = !this._arrastrando && (performance.now() - this._ultimoGiroManualMs > 2500);
+                    if (!this._controlHumano && sinGiroReciente && rig._targetYaw !== undefined) {
+                        let d = rig._targetYaw - this._fpYaw;
+                        while (d >  Math.PI) d -= Math.PI * 2;
+                        while (d < -Math.PI) d += Math.PI * 2;
+                        this._fpYaw += d * Math.min(1, dt * 6);
+                    }
+                    cam.rotation.set(this._fpPitch, this._fpYaw, 0);
+                    // Alinear orientación del rig con la mirada del jugador para la linterna
+                    if (rig._grupo) rig._grupo.rotation.y = this._fpYaw;
+
+                    this._linternaFP.grupo.visible = true;
+                    this._linternaFP.actualizar(dt, {
+                        moviendo,
+                        nivelCarga: rig.nivelCarga ?? 0,
+                        yaw:        this._fpYaw,
+                        pitch:      this._fpPitch,
+                        linternaOn: rig.linternaEncendida,
+                        intensidad: rig.intensidadLinterna,
+                        terror:     this._tio ? this._tio.intensidadTerror : 0,
+                        colorTraje: rig.colorTraje,
+                    });
+                } else if (rig.yaw !== undefined) {
+                    cam.rotation.set(0, rig.yaw, 0);
+                }
+            });
+        }
+
+        // ── Cámara FP Supay (El Tío) ─────────────────────────────────────
+        if (frame && frame.tio && this._tio) {
+            const pv = this._tio.puntoVista;
+            if (this._idActual === 't') {
+                const sinGiroReciente = !this._arrastrando && (performance.now() - this._ultimoGiroManualMs > 2500);
+                if (!this._controlTio && sinGiroReciente && this._tio._targetYaw !== undefined) {
+                    let d = this._tio._targetYaw - this._fpYaw;
+                    while (d >  Math.PI) d -= Math.PI * 2;
+                    while (d < -Math.PI) d += Math.PI * 2;
+                    this._fpYaw += d * Math.min(1, dt * 6);
+                }
+                if (this._tio._grupo) this._tio._grupo.rotation.y = this._fpYaw;
+            }
+            const yawTio = (this._idActual === 't')
+                ? this._fpYaw
+                : (this._tio._grupo ? this._tio._grupo.rotation.y : 0);
+            this._camTio.position.set(pv.x, pv.y, pv.z);
+            this._camTio.rotation.set(this._fpPitch, yawTio, 0);
+        }
+    }
+
+    /**
+     * Actualiza el aspect ratio de todas las cámaras al redimensionar ventana.
+     */
+    onResize() {
+        this._actualizar_aspect();
+    }
+
+    // ────────────────────────────────────────────────────────────────────
+    // PRIVADOS
+    // ────────────────────────────────────────────────────────────────────
+
+    _toggleDirector() {
+        this._modoDirector = !this._modoDirector;
+        // Director activa/desactiva automáticamente desde director.js
+    }
+
+    _actualizar_aspect() {
+        const w = this._renderer.domElement.clientWidth;
+        const h = this._renderer.domElement.clientHeight;
+        const asp = h > 0 ? w / h : 1;
+
+        [this._cam0, ...this._camsFP, this._camTio].forEach(c => {
+            c.aspect = asp;
+            c.updateProjectionMatrix();
+        });
+    }
+}

@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Debug 2D — El Tío de la Mina</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #111;
+      color: #eee;
+      font-family: monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      padding: 10px;
+    }
+    h1 { color: #FF8C00; font-size: 1rem; letter-spacing: 2px; }
+    #controles {
+      display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+    }
+    select, input, button {
+      background: #222; color: #eee; border: 1px solid #555;
+      padding: 4px 8px; border-radius: 4px; font-family: monospace;
+    }
+    button { cursor: pointer; }
+    button:hover { background: #333; }
+    #canvas-wrap {
+      position: relative;
+      border: 1px solid #333;
+    }
+    canvas { display: block; image-rendering: pixelated; }
+    #hud {
+      font-size: 0.75rem; color: #aaa;
+      display: flex; gap: 16px; flex-wrap: wrap; justify-content: center;
+    }
+    #hud span { color: #fff; }
+    #log {
+      width: min(700px, 95vw);
+      height: 80px;
+      overflow-y: auto;
+      background: #000;
+      border: 1px solid #333;
+      padding: 4px;
+      font-size: 0.65rem;
+      color: #0f0;
+    }
+    #estado { color: #FF8C00; font-size: 0.75rem; }
+  </style>
+</head>
+<body>
+<h1>🪨 VISOR 2D DE DESARROLLO — EL TÍO DE LA MINA</h1>
+
+<div id="controles">
+  <label>Modo:
+    <select id="sel-modo">
+      <option value="observer">Observar (IA)</option>
+      <option value="human">Humano + IA</option>
+      <option value="tio">Ser El Tío</option>
+    </select>
+  </label>
+  <label>Cerebro:
+    <select id="sel-cerebro"><option value="">Novato (sin cerebro)</option></select>
+  </label>
+  <label>Mineros:
+    <select id="sel-mineros">
+      <option value="1">1</option>
+      <option value="2">2</option>
+      <option value="3" selected>3</option>
+    </select>
+  </label>
+  <label>Dificultad:
+    <select id="sel-dificultad">
+      <option value="normal" selected>Normal</option>
+      <option value="dificil">Difícil</option>
+    </select>
+  </label>
+  <label>Semilla:
+    <input id="inp-seed" type="number" value="42" style="width:70px">
+  </label>
+  <label>Velocidad:
+    <select id="sel-vel">
+      <option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option>
+      <option value="2">2×</option>
+      <option value="4">4×</option>
+      <option value="8">8×</option>
+    </select>
+  </label>
+  <button id="btn-start">▶ Iniciar</button>
+  <button id="btn-pause">⏸ Pausa</button>
+  <button id="btn-quit">⏹ Detener</button>
+</div>
+
+<p id="estado">Sin conexión</p>
+
+<div id="canvas-wrap">
+  <canvas id="cv"></canvas>
+</div>
+
+<div id="hud">
+  <div>Turno: <span id="h-turno">0</span></div>
+  <div>Ofrenda: <span id="h-ofrenda">0</span> turnos</div>
+  <div>Plata: <span id="h-plata">[]</span></div>
+  <div>Oro: <span id="h-oro">[]</span></div>
+  <div>Resultado: <span id="h-result">—</span></div>
+</div>
+
+<!-- Controles de teclado (modo humano) -->
+<div id="hud" style="font-size:0.65rem;color:#666">
+  Modo humano: W=avanzar  S=retroceder  E=ofrendar  F=linterna  Q=soltar  Esp=esperar<br>
+  Modo Tío: W/S/A/D=mover  R=rugir  G=oscuridad  Shift=embestir
+</div>
+
+<div id="log"></div>
+
+<script>
+// =========================================================================
+// Constantes de dibujo
+// =========================================================================
+const CELDA = {
+  VACIO:    0,
+  PARED:    1,
+  BOCAMINA: 2,
+  PLATA:    3,
+  ORO:      4,
+  CARBURO:  5,
+  ALTAR:    6,
+};
+
+const COLORES_CELDA = {
+  0: '#1a1714',   // suelo
+  1: '#2b2520',   // pared
+  2: '#88CCFF',   // bocamina
+  3: '#C8D6E5',   // plata
+  4: '#FFD700',   // oro
+  5: '#44FF88',   // carburo
+  6: '#FF8C00',   // altar
+};
+
+const COLORES_MINERO = ['#F4C430', '#38BDF8', '#FB923C', '#A78BFA'];
+const COLOR_TIO = '#FF1E1E';
+const TILE = 16;  // píxeles por celda
+
+// =========================================================================
+// Estado global
+// =========================================================================
+let ws = null;
+let mapa = null;    // matriz del mapa [{grid, rows, cols, ...}]
+let frame = null;   // último frame recibido
+let pausado = false;
+
+const cv    = document.getElementById('cv');
+const ctx   = cv.getContext('2d');
+const log   = document.getElementById('log');
+const estado = document.getElementById('estado');
+
+// =========================================================================
+// Carga inicial: config + mapa + cerebros
+// =========================================================================
+async function cargarRecursos() {
+  try {
+    const [cfgRes, mapaRes, brainsRes] = await Promise.all([
+      fetch('/api/config'),
+      fetch('/api/map'),
+      fetch('/api/brains'),
+    ]);
+    const cfg    = await cfgRes.json();
+    mapa         = await mapaRes.json();
+    const bdata  = await brainsRes.json();
+
+    // Dimensionar canvas
+    cv.width  = mapa.cols * TILE;
+    cv.height = mapa.rows * TILE;
+
+    // Poblar selector de cerebros
+    const sel = document.getElementById('sel-cerebro');
+    bdata.brains.forEach(b => {
+      const opt = document.createElement('option');
+      opt.value = b.id;
+      opt.textContent = `${b.name} (${b.level})`;
+      sel.appendChild(opt);
+    });
+
+    estado.textContent = `Config cargada. Hash: ${cfg.config_hash}`;
+    dibujarMapaBase();
+  } catch(e) {
+    estado.textContent = 'Error al cargar recursos: ' + e.message;
+  }
+}
+
+// =========================================================================
+// Dibujo
+// =========================================================================
+function dibujarMapaBase() {
+  if (!mapa) return;
+  for (let r = 0; r < mapa.rows; r++) {
+    for (let c = 0; c < mapa.cols; c++) {
+      const v = mapa.grid[r][c];
+      ctx.fillStyle = COLORES_CELDA[v] ?? '#111';
+      ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+    }
+  }
+}
+
+function dibujarFrame(f) {
+  if (!mapa) return;
+  dibujarMapaBase();
+
+  // Vetas restantes (repintamos encima del mapa base)
+  (f.remaining_silver || []).forEach(([r, c]) => {
+    ctx.fillStyle = COLORES_CELDA[3];
+    ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+  });
+  (f.remaining_gold || []).forEach(([r, c]) => {
+    ctx.fillStyle = COLORES_CELDA[4];
+    ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+  });
+  // Botín soltado
+  (f.dropped_loot || []).forEach(item => {
+    const [r, c] = Array.isArray(item) ? item : [item.row, item.col];
+    ctx.fillStyle = '#888';
+    ctx.fillRect(c * TILE + 4, r * TILE + 4, TILE - 8, TILE - 8);
+  });
+
+  // Mineros
+  (f.miners || []).forEach((m, idx) => {
+    if (!m.alive && !m.escaped) return;
+    const x = m.col * TILE;
+    const y = m.row * TILE;
+    const color = m.escaped ? '#fff' : COLORES_MINERO[m.id % 4];
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x + TILE/2, y + TILE/2, TILE/2 - 2, 0, Math.PI*2);
+    ctx.fill();
+    // ID
+    ctx.fillStyle = '#000';
+    ctx.font = `bold ${TILE*0.5}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(m.id, x + TILE/2, y + TILE/2);
+    // Linterna apagada: X
+    if (!m.light_on) {
+      ctx.fillStyle = '#f00';
+      ctx.fillText('✗', x + TILE - 3, y + 3);
+    }
+    // HUD minero
+    ctx.fillStyle = color;
+    ctx.font = `${TILE*0.45}px monospace`;
+    ctx.textAlign = 'left';
+    ctx.fillText(`♦${m.silver} ★${m.gold}`, x + TILE + 1, y + TILE*0.4);
+    ctx.fillText(`🔋${Math.round(m.battery)}%`, x + TILE + 1, y + TILE*0.8);
+  });
+
+  // El Tío
+  if (f.tio) {
+    const t  = f.tio;
+    const x  = t.col * TILE;
+    const y  = t.row * TILE;
+    ctx.fillStyle = COLOR_TIO;
+    ctx.fillRect(x + 1, y + 1, TILE - 2, TILE - 2);
+    ctx.fillStyle = '#000';
+    ctx.font = `bold ${TILE*0.6}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('T', x + TILE/2, y + TILE/2);
+    // Modo FSM
+    ctx.fillStyle = '#FF8C00';
+    ctx.font = `${TILE*0.4}px monospace`;
+    ctx.textAlign = 'left';
+    ctx.fillText(t.mode.slice(0,4), x + TILE + 1, y + TILE*0.6);
+  }
+}
+
+function actualizarHUD(f) {
+  document.getElementById('h-turno').textContent  = f.turn;
+  document.getElementById('h-ofrenda').textContent = f.offering_turns;
+  document.getElementById('h-plata').textContent  = (f.remaining_silver||[]).length;
+  document.getElementById('h-oro').textContent    = (f.remaining_gold||[]).length;
+  document.getElementById('h-result').textContent = f.result || (f.done ? 'FIN' : '—');
+
+  // Eventos
+  if (f.events && f.events.length) {
+    const p = document.createElement('div');
+    p.textContent = `[T${f.turn}] ${f.events.join(' | ')}`;
+    log.appendChild(p);
+    log.scrollTop = log.scrollHeight;
+    if (log.children.length > 200) log.removeChild(log.firstChild);
+  }
+}
+
+// =========================================================================
+// WebSocket
+// =========================================================================
+function conectar() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws/game`);
+
+  ws.onopen = () => {
+    estado.textContent = 'Conectado al servidor.';
+    // Enviar start automáticamente con la configuración actual
+    iniciarPartida();
+  };
+
+  ws.onmessage = (ev) => {
+    try {
+      frame = JSON.parse(ev.data);
+      dibujarFrame(frame);
+      actualizarHUD(frame);
+      if (frame.done) {
+        estado.textContent = `Partida terminada. Resultado: ${frame.result || 'FIN'}`;
+      }
+    } catch(e) {
+      appendLog('Error frame: ' + e.message);
+    }
+  };
+
+  ws.onerror  = (e) => { estado.textContent = 'Error WS: ' + e.type; };
+  ws.onclose  = ()  => { estado.textContent = 'WS cerrado.'; ws = null; };
+}
+
+function iniciarPartida() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const modo    = document.getElementById('sel-modo').value;
+  const cerebro = document.getElementById('sel-cerebro').value;
+  const mineros = parseInt(document.getElementById('sel-mineros').value);
+  const dif     = document.getElementById('sel-dificultad').value;
+  const seed    = parseInt(document.getElementById('inp-seed').value) || 42;
+  const vel     = parseFloat(document.getElementById('sel-vel').value);
+
+  ws.send(JSON.stringify({
+    cmd: 'start',
+    mode: modo,
+    brains: { cuadrilla_a: cerebro },
+    num_miners: mineros,
+    seed: seed,
+    difficulty: dif,
+    tick_ms: 450,
+    human_slot: 0,
+    debug: false,
+    speed: vel,
+  }));
+  appendLog(`Partida iniciada: modo=${modo} seed=${seed} vel=${vel}×`);
+}
+
+function appendLog(msg) {
+  const p = document.createElement('div');
+  p.textContent = msg;
+  log.appendChild(p);
+  log.scrollTop = log.scrollHeight;
+}
+
+// =========================================================================
+// Controles
+// =========================================================================
+document.getElementById('btn-start').addEventListener('click', () => {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    conectar();
+  } else {
+    iniciarPartida();
+  }
+});
+
+document.getElementById('btn-pause').addEventListener('click', () => {
+  if (!ws) return;
+  pausado = !pausado;
+  ws.send(JSON.stringify({ cmd: pausado ? 'pause' : 'resume' }));
+  document.getElementById('btn-pause').textContent = pausado ? '▶ Reanudar' : '⏸ Pausa';
+});
+
+document.getElementById('btn-quit').addEventListener('click', () => {
+  if (!ws) return;
+  ws.send(JSON.stringify({ cmd: 'quit' }));
+});
+
+// Teclado para modos humano y tío
+const TECLAS_HUMANO = {
+  'w': { type: 'move', dir: 'W' },
+  's': { type: 'move', dir: 'S' },
+  'a': { type: 'move', dir: 'A' },
+  'd': { type: 'move', dir: 'D' },
+  'e': { type: 'offer' },
+  'f': { type: 'light' },
+  'q': { type: 'drop' },
+  ' ': { type: 'wait' },
+};
+const TECLAS_TIO = {
+  'w': { type: 'move', dir: 'N' },
+  's': { type: 'move', dir: 'S' },
+  'a': { type: 'move', dir: 'W' },
+  'd': { type: 'move', dir: 'E' },
+  'r': { type: 'roar' },
+  'g': { type: 'darkness' },
+};
+
+document.addEventListener('keydown', (ev) => {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const modo = document.getElementById('sel-modo').value;
+  const key  = ev.key.toLowerCase();
+
+  let action = null;
+  if (modo === 'human') {
+    action = TECLAS_HUMANO[key] ?? null;
+  } else if (modo === 'tio') {
+    if (ev.shiftKey && (key === 'w' || key === 'shift')) {
+      action = { type: 'charge', dir: 'N' };
+    } else {
+      action = TECLAS_TIO[key] ?? null;
+    }
+  }
+
+  if (action) {
+    ev.preventDefault();
+    ws.send(JSON.stringify({ cmd: 'input', action }));
+  }
+});
+
+// =========================================================================
+// Arranque
+// =========================================================================
+cargarRecursos();
+</script>
+</body>
+</html>
