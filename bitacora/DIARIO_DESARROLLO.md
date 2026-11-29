@@ -459,3 +459,16 @@ Usar medias bovedas pegadas solo a caras con pared en cruces en vez de semiesfer
 Ninguno en este ajuste visual.
 
 ---
+
+## [2026-11-29 10:25] Fase 9 — Soporte responsivo y controles tactiles solo para celular
+
+**Hecho:**
+Agregado #controles-tactiles en frontend/index.html y reglas @media (hover: none) and (pointer: coarse) + responsive en frontend/styles.css para ocultarlo en laptop y mostrarlo solo en celular. Agregado giro tactil FP en cameras.js, logica de botones por modo (camaras en espectador y D-pad+acciones en human/tio), audio en touchstart y pixelRatio <= 1.5 en movil en main.js. Verificado pytest (77 passed) y navegador en desktop 1200x720 (0 errores consola/red, controles tactiles ocultos).
+
+**Decisiones registradas:**
+Usar @media (hover: none) and (pointer: coarse) para garantizar que laptops (incluso con pantalla tactil) no muestren controles tactiles.
+
+**Pendiente:**
+Probar controles tactiles en celular real sobre el despliegue de Render.
+
+---

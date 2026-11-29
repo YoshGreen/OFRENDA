@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Ofrenda</title>
   <link rel="stylesheet" href="/styles.css">
 
@@ -81,6 +81,45 @@
 
     <!-- Mensajes de evento -->
     <div id="hud-eventos"></div>
+
+    <!-- Controles táctiles (solo visibles en celular / pantalla táctil, nunca en laptop) -->
+    <div id="controles-tactiles" aria-label="Controles táctiles">
+      <!-- Barra superior de cámaras y pausa (visible en jugador y espectador) -->
+      <div id="tactil-camaras">
+        <button type="button" class="btn-tactil btn-cam activo" data-cam="0">🗺 Mapa</button>
+        <button type="button" class="btn-tactil btn-cam" data-cam="1">M1</button>
+        <button type="button" class="btn-tactil btn-cam" data-cam="2">M2</button>
+        <button type="button" class="btn-tactil btn-cam" data-cam="3">M3</button>
+        <button type="button" class="btn-tactil btn-cam" data-cam="4" id="btn-cam-m4" style="display:none">M4</button>
+        <button type="button" class="btn-tactil btn-cam" data-cam="t">👹 Supay</button>
+        <button type="button" class="btn-tactil btn-cam" data-cam="c" id="btn-cam-dir">🎬 Dir</button>
+        <button type="button" class="btn-tactil" id="btn-tactil-vel">1x</button>
+        <button type="button" class="btn-tactil" id="btn-tactil-pausa">⏸</button>
+      </div>
+
+      <!-- Cruceta de movimiento + acciones (solo en modo Humano o Supay) -->
+      <div id="tactil-juego" style="display:none">
+        <div id="tactil-dpad">
+          <button type="button" class="btn-tactil btn-dir" data-dir="w" aria-label="Adelante">▲</button>
+          <div class="dpad-fila">
+            <button type="button" class="btn-tactil btn-dir" data-dir="a" aria-label="Izquierda">◄</button>
+            <button type="button" class="btn-tactil btn-dir" data-dir="s" aria-label="Atrás">▼</button>
+            <button type="button" class="btn-tactil btn-dir" data-dir="d" aria-label="Derecha">►</button>
+          </div>
+        </div>
+        <div id="tactil-acciones">
+          <!-- Acciones Minero Humano -->
+          <button type="button" class="btn-tactil btn-act act-human" data-act="offer">🕯 Ofrendar</button>
+          <button type="button" class="btn-tactil btn-act act-human" data-act="light">🔦 Linterna</button>
+          <button type="button" class="btn-tactil btn-act act-human" data-act="drop">🎒 Soltar</button>
+          <button type="button" class="btn-tactil btn-act act-human" data-act="wait">⏳ Esperar</button>
+          <!-- Acciones Supay -->
+          <button type="button" class="btn-tactil btn-act act-tio" data-act="roar" style="display:none">👹 Rugir</button>
+          <button type="button" class="btn-tactil btn-act act-tio" data-act="darkness" style="display:none">🌑 Tinieblas</button>
+          <button type="button" class="btn-tactil btn-act act-tio" data-act="charge" style="display:none">⚡ Embestir</button>
+        </div>
+      </div>
+    </div>
 
     <!-- Viñeta de terror (overlay rojo semitransparente) -->
     <div id="vineta"></div>

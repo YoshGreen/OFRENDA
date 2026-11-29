@@ -175,6 +175,49 @@ export class GestorCamaras {
         canvas.addEventListener('mousedown', this._onMouseDown);
         window.addEventListener('mouseup', this._onMouseUp);
         window.addEventListener('mousemove', this._onMouseMove);
+
+        // Soporte táctil para girar la cámara en Primera Persona (celular)
+        this._touchId = null;
+        this._ultimoTouchX = 0;
+        this._ultimoTouchY = 0;
+        this._onTouchStart = (e) => {
+            if (this._controls.enabled || this._touchId !== null) return;
+            const t = e.changedTouches[0];
+            if (!t) return;
+            this._touchId = t.identifier;
+            this._ultimoTouchX = t.clientX;
+            this._ultimoTouchY = t.clientY;
+            this._arrastrando = true;
+        };
+        this._onTouchMove = (e) => {
+            if (this._controls.enabled || this._touchId === null) return;
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if (t.identifier !== this._touchId) continue;
+                e.preventDefault();
+                const dx = t.clientX - this._ultimoTouchX;
+                const dy = t.clientY - this._ultimoTouchY;
+                this._ultimoTouchX = t.clientX;
+                this._ultimoTouchY = t.clientY;
+                const sensTouch = 0.0042;
+                this.rotarFP(-dx * sensTouch, -dy * sensTouch);
+                break;
+            }
+        };
+        this._onTouchEnd = (e) => {
+            if (this._touchId === null) return;
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                if (e.changedTouches[i].identifier === this._touchId) {
+                    this._touchId = null;
+                    this._arrastrando = false;
+                    break;
+                }
+            }
+        };
+        canvas.addEventListener('touchstart', this._onTouchStart, { passive: true });
+        canvas.addEventListener('touchmove', this._onTouchMove, { passive: false });
+        canvas.addEventListener('touchend', this._onTouchEnd, { passive: true });
+        canvas.addEventListener('touchcancel', this._onTouchEnd, { passive: true });
     }
 
     dispose() {
@@ -182,6 +225,12 @@ export class GestorCamaras {
         if (canvas && this._onMouseDown) canvas.removeEventListener('mousedown', this._onMouseDown);
         if (this._onMouseUp) window.removeEventListener('mouseup', this._onMouseUp);
         if (this._onMouseMove) window.removeEventListener('mousemove', this._onMouseMove);
+        if (canvas && this._onTouchStart) canvas.removeEventListener('touchstart', this._onTouchStart);
+        if (canvas && this._onTouchMove) canvas.removeEventListener('touchmove', this._onTouchMove);
+        if (canvas && this._onTouchEnd) {
+            canvas.removeEventListener('touchend', this._onTouchEnd);
+            canvas.removeEventListener('touchcancel', this._onTouchEnd);
+        }
         if (document.pointerLockElement === canvas && document.exitPointerLock) {
             try { document.exitPointerLock(); } catch (_) {}
         }

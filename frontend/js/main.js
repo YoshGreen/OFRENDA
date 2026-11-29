@@ -238,9 +238,11 @@ async function _refrescarReplays() {
 function initRenderer() {
     const canvas  = document.getElementById('canvas-juego');
     const preset  = PRESETS[_opciones.preset] || PRESETS.media;
+    const esMovil = window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches;
+    const maxDpr  = esMovil ? Math.min(preset.pixelRatio, 1.5) : preset.pixelRatio;
 
     renderer = new THREE.WebGLRenderer({ canvas, antialias: _opciones.preset !== 'baja' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.pixelRatio));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxDpr));
     renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
     renderer.shadowMap.enabled = preset.sombras;
     renderer.shadowMap.type    = THREE.PCFSoftShadowMap;
@@ -343,6 +345,8 @@ async function startGame(configSesion) {
         else if (modoPartida === 'tio') gestorCams.setCamara('t');
         else gestorCams.setCamara(0);
     }
+
+    _configurarControlesTactiles(numMineros);
 
     // Registrar controles de teclado
     _registrarTeclasPartida();
@@ -808,6 +812,123 @@ function _desregistrarTeclasPartida() {
 }
 
 // ════════════════════════════════════════════════════════════════════════
+// CONTROLES TÁCTILES (CELULAR)
+// ════════════════════════════════════════════════════════════════════════
+
+let _tactilInicializado = false;
+let _velTactil = 1;
+
+function _actualizarBotonCamaraTactil(camId) {
+    document.querySelectorAll('#tactil-camaras .btn-cam').forEach(btn => {
+        if (btn.dataset.cam === 'c') return;
+        btn.classList.toggle('activo', btn.dataset.cam === String(camId));
+    });
+}
+
+function _configurarControlesTactiles(numMineros) {
+    _registrarControlesTactiles();
+
+    const esJugador = (modoPartida === 'human' || modoPartida === 'tio');
+    const esTio = (modoPartida === 'tio');
+    const tactilJuego = document.getElementById('tactil-juego');
+    if (tactilJuego) tactilJuego.style.display = esJugador ? 'flex' : 'none';
+
+    const btnM4 = document.getElementById('btn-cam-m4');
+    if (btnM4) btnM4.style.display = numMineros >= 4 ? '' : 'none';
+
+    const btnDir = document.getElementById('btn-cam-dir');
+    if (btnDir) {
+        btnDir.style.display = esJugador ? 'none' : '';
+        btnDir.classList.remove('activo');
+    }
+
+    const btnVel = document.getElementById('btn-tactil-vel');
+    if (btnVel) {
+        _velTactil = 1;
+        btnVel.textContent = '1x';
+        btnVel.style.display = esJugador ? 'none' : '';
+    }
+
+    document.querySelectorAll('#tactil-acciones .act-human').forEach(b => {
+        b.style.display = modoPartida === 'human' ? '' : 'none';
+    });
+    document.querySelectorAll('#tactil-acciones .act-tio').forEach(b => {
+        b.style.display = esTio ? '' : 'none';
+    });
+
+    const camInicial = modoPartida === 'human' ? '1' : esTio ? 't' : '0';
+    _actualizarBotonCamaraTactil(camInicial);
+}
+
+function _registrarControlesTactiles() {
+    if (_tactilInicializado) return;
+    _tactilInicializado = true;
+
+    document.querySelectorAll('#tactil-camaras .btn-cam').forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (!gestorCams) return;
+            const c = btn.dataset.cam;
+            if (c === 'c') {
+                if (director) {
+                    if (director.activo) director.desactivar();
+                    else director.activar();
+                    btn.classList.toggle('activo', !!director.activo);
+                }
+                return;
+            }
+            const id = (c === 't') ? 't' : Number(c);
+            gestorCams.setCamara(id);
+            _actualizarBotonCamaraTactil(c);
+        });
+    });
+
+    const btnVel = document.getElementById('btn-tactil-vel');
+    if (btnVel) {
+        btnVel.addEventListener('click', () => {
+            _velTactil = _velTactil === 1 ? 2 : 1;
+            btnVel.textContent = `${_velTactil}x`;
+            net.enviarVelocidad(_velTactil);
+        });
+    }
+
+    const btnPausa = document.getElementById('btn-tactil-pausa');
+    if (btnPausa) {
+        btnPausa.addEventListener('click', () => {
+            if (!gestorCams) return;
+            enPausa = !enPausa;
+            if (enPausa) {
+                net.enviarPausa();
+                mostrarPantalla('pantalla-pausa');
+            } else {
+                net.enviarReanudar();
+                mostrarPantalla('pantalla-partida');
+            }
+        });
+    }
+
+    document.querySelectorAll('#tactil-dpad .btn-dir').forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (!gestorCams || (modoPartida !== 'human' && modoPartida !== 'tio')) return;
+            const dir = _dirDesdeYaw(gestorCams.yawActual, btn.dataset.dir);
+            net.enviarInput({ type: 'step_dir', dir });
+        });
+    });
+
+    document.querySelectorAll('#tactil-acciones .btn-act').forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (!gestorCams) return;
+            const act = btn.dataset.act;
+            if (act === 'charge') {
+                const dir = _dirDesdeYaw(gestorCams.yawActual, 'w');
+                net.enviarInput({ type: 'charge', dir });
+            } else {
+                net.enviarInput({ type: act });
+            }
+        });
+    });
+}
+
+// ════════════════════════════════════════════════════════════════════════
 // FIN DE PARTIDA
 // ════════════════════════════════════════════════════════════════════════
 
@@ -1183,11 +1304,13 @@ function _inicializarOpciones() {
     // ── Iniciar AudioContext en primer gesto (política del navegador) ─────
     const _iniciarAudioPrimerGesto = () => {
         _audio.iniciar();
-        document.removeEventListener('click',   _iniciarAudioPrimerGesto);
-        document.removeEventListener('keydown', _iniciarAudioPrimerGesto);
+        document.removeEventListener('click',      _iniciarAudioPrimerGesto);
+        document.removeEventListener('keydown',    _iniciarAudioPrimerGesto);
+        document.removeEventListener('touchstart', _iniciarAudioPrimerGesto);
     };
-    document.addEventListener('click',   _iniciarAudioPrimerGesto);
-    document.addEventListener('keydown', _iniciarAudioPrimerGesto);
+    document.addEventListener('click',      _iniciarAudioPrimerGesto);
+    document.addEventListener('keydown',    _iniciarAudioPrimerGesto);
+    document.addEventListener('touchstart', _iniciarAudioPrimerGesto, { passive: true });
 }
 
 // ════════════════════════════════════════════════════════════════════════
