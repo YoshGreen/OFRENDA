@@ -32,6 +32,8 @@ from backend.config import (
     TIO_PERSECUCION_PERDIDA,
     TIO_POSICION_INICIAL,
     TIO_QUIETO_PROB,
+    TIO_PASO_COOLDOWN_PATRULLA,
+    TIO_PASO_PAUSA_PERSECUCION,
     TIO_VER_DISTANCIA,
     TIO_VER_DISTANCIA_OFRENDA,
     TIO_VELOCIDAD,
@@ -89,6 +91,8 @@ class TioFSM:
         self._alerta_turnos: int = 0
         self._perdida_turnos: int = 0               # turnos sin ver al perseguido
         self._waypoint: tuple[int, int] | None = None
+        self._paso_cd: int = 0                      # turnos de pausa entre pasos
+        self._pasos_seguidos: int = 0
         self._grid: np.ndarray | None = None
 
     # ------------------------------------------------------------------
@@ -110,6 +114,8 @@ class TioFSM:
         self._alerta_turnos = 0
         self._perdida_turnos = 0
         self._waypoint = None
+        self._paso_cd = 0
+        self._pasos_seguidos = 0
 
     def step(
         self,
@@ -169,13 +175,32 @@ class TioFSM:
                     self.modo = EstadoTio.PATRULLANDO
                     self._perdida_turnos = 0
 
-        # --- Movimiento según estado ---
+        # --- Movimiento según estado (con cadencia reducida para dar margen al jugador) ---
+        if self._paso_cd > 0:
+            self._paso_cd -= 1
+            return self.fila, self.col, self.modo, eventos
+
         if self.modo == EstadoTio.PATRULLANDO:
+            prev = (self.fila, self.col)
             self._mover_patrulla(grid, mineros_activos, supay_ofendido)
+            if (self.fila, self.col) != prev:
+                if supay_ofendido:
+                    self._pasos_seguidos += 1
+                    if self._pasos_seguidos >= TIO_PASO_PAUSA_PERSECUCION:
+                        self._paso_cd = 1
+                        self._pasos_seguidos = 0
+                else:
+                    self._paso_cd = TIO_PASO_COOLDOWN_PATRULLA
 
         elif self.modo == EstadoTio.ALERTADO:
             if self._alerta_pos:
+                prev = (self.fila, self.col)
                 self._mover_hacia(grid, self._alerta_pos)
+                if (self.fila, self.col) != prev:
+                    self._pasos_seguidos += 1
+                    if self._pasos_seguidos >= TIO_PASO_PAUSA_PERSECUCION:
+                        self._paso_cd = 1
+                        self._pasos_seguidos = 0
 
         elif self.modo == EstadoTio.PERSIGUIENDO:
             if objetivo is not None:
@@ -192,9 +217,17 @@ class TioFSM:
                 if puede_embestir:
                     self._embestir(grid, destino)
                     self.charge_cd = self._dif.embestida_cooldown
+                    self._paso_cd = 1
+                    self._pasos_seguidos = 0
                     eventos.append("embestida")
                 else:
+                    prev = (self.fila, self.col)
                     self._mover_hacia(grid, destino)
+                    if (self.fila, self.col) != prev:
+                        self._pasos_seguidos += 1
+                        if self._pasos_seguidos >= TIO_PASO_PAUSA_PERSECUCION:
+                            self._paso_cd = 1
+                            self._pasos_seguidos = 0
 
                 # Rugido ocasional al perseguir
                 if self._rng.random() < 0.15:

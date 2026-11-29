@@ -67,6 +67,15 @@ let enPausa = false;
 let tiempoAnterior = 0;
 /** Listener de teclado activo durante partida */
 let _listenerTeclas = null;
+let _listenerTeclasUp = null;
+/** Fin de partida diferido para dejar completar el jump scare (s) */
+let _frameFinPendiente = null;
+let _timerFinPendiente = null;
+/** Control de movimiento fluido sin pasos fantasmas por auto-repeat */
+let _tickUsuarioPersonalizado = false;
+const _teclasDirActivas = [];
+const _colaPasos = [];
+let _pasoEnviadoEnTurno = -1;
 
 // ── Estado del sistema de terror (reutilizados en bucle, sin new) ──────────
 /** Desplazamiento de sacudida de cámara en X e Y (metros) */
@@ -265,6 +274,24 @@ function buildWorld(numMineros) {
     }
     // Rig del Tío
     tioRig = new TioRig(escena);
+    tioRig.onPisada = (intensidad) => {
+        if (ultimoFrame?.tio?.modo >= 1) {
+            _audio.pisadaTio();
+            _sacudidaVelY += (Math.random() - 0.5) * 0.16 * intensidad * (_opciones.sacudida ?? 1);
+        }
+    };
+    tioRig.onCapturaFase = (fase) => {
+        if (fase === 'alcance') {
+            _audio.rugidoTio();
+        } else if (fase === 'mordida') {
+            _audio.jumpscareSupay();
+        } else if (fase === 'fin' && _frameFinPendiente) {
+            const fr = _frameFinPendiente;
+            _frameFinPendiente = null;
+            if (_timerFinPendiente) { clearTimeout(_timerFinPendiente); _timerFinPendiente = null; }
+            _terminarPartida(fr);
+        }
+    };
 
     // Gestor de animaciones de evento
     gestorAnim = new GestorAnimaciones(mineroRigs);
@@ -301,6 +328,14 @@ function _onResize() {
 async function startGame(configSesion) {
     modoPartida = configSesion.modo || 'observer';
     enPausa = false;
+    _frameFinPendiente = null;
+    if (_timerFinPendiente) { clearTimeout(_timerFinPendiente); _timerFinPendiente = null; }
+    _teclasDirActivas.length = 0;
+    _colaPasos.length = 0;
+    _pasoEnviadoEnTurno = -1;
+    if (!_tickUsuarioPersonalizado) {
+        tickMs = (modoPartida === 'human' || modoPartida === 'tio') ? 310 : 450;
+    }
 
     // En modo duel siempre son 4 mineros
     const numMineros = (modoPartida === 'duel') ? 4 : (configSesion.num_mineros || 1);
@@ -333,6 +368,7 @@ async function startGame(configSesion) {
         num_miners:  numMineros,
         seed:        configSesion.seed || 42,
         brains:      brainsDict,
+        tick_ms:     tickMs,
         speed:       1.0,
         epsilon:     configSesion.epsilon ?? 0.08,
         replay_path: configSesion.replay_path || null,
@@ -341,7 +377,10 @@ async function startGame(configSesion) {
     // Seleccionar cámara inicial según modo
     if (gestorCams) {
         gestorCams.setModoControl(modoPartida === 'human', modoPartida === 'tio');
-        if (modoPartida === 'human') gestorCams.setCamara(1);
+        if (modoPartida === 'human') {
+            gestorCams.setCamara(1);
+            gestorCams.setYawInicialFP(Math.PI); // mirar al Sur (+Z) hacia el pasillo abierto desde Bocamina
+        }
         else if (modoPartida === 'tio') gestorCams.setCamara('t');
         else gestorCams.setCamara(0);
     }
@@ -407,7 +446,32 @@ function _onFrame(frame) {
     }
     if (frame.tio && tioRig) {
         tioRig.actualizarDesdeFrame(frame.tio, tickMs);
+        tioRig.setCalma((frame.offering_turns ?? 0) > 0);
     }
+
+    // Procesar eventos visuales de Supay (rugido y jump scare de captura)
+    if (frame.events && frame.events.length > 0 && tioRig) {
+        for (const ev of frame.events) {
+            if (typeof ev !== 'string') continue;
+            if (ev === 'rugido') {
+                tioRig.rugir();
+            } else if (ev.startsWith('atrapado:')) {
+                const capId = parseInt(ev.slice('atrapado:'.length), 10);
+                const victima = Number.isFinite(capId) ? mineroRigs[capId] : null;
+                tioRig.iniciarCaptura(victima ?? null);
+                if (gestorCams) {
+                    const camId = gestorCams._idActual;
+                    const esCamVictima =
+                        (modoPartida === 'human' && capId === 0) ||
+                        (modoPartida !== 'human' && modoPartida !== 'tio' && (camId === capId + 1 || camId === 0));
+                    gestorCams.setPermitirCamCaptura(esCamVictima);
+                }
+            }
+        }
+    }
+
+    // Despachar siguiente paso en cola o tecla mantenida (1 por turno, sin inundar)
+    _procesarPasoTurno(frame.turn);
 
     // Actualizar vetas en la escena
     if (mina3d) {
@@ -480,9 +544,21 @@ function _onFrame(frame) {
         mineroRigs.forEach(r => r.mirarAlTio(posTio));
     }
 
-    // Fin de partida
+    // Fin de partida (si hay jump scare en cámara activa, esperar a que termine antes del informe)
     if (frame.done) {
-        _terminarPartida(frame);
+        if (gestorCams?.capturaActiva && tioRig?._tCaptura > 0 && !_frameFinPendiente) {
+            _frameFinPendiente = frame;
+            _timerFinPendiente = setTimeout(() => {
+                if (_frameFinPendiente) {
+                    const fr = _frameFinPendiente;
+                    _frameFinPendiente = null;
+                    _timerFinPendiente = null;
+                    _terminarPartida(fr);
+                }
+            }, 3100);
+        } else if (!_frameFinPendiente) {
+            _terminarPartida(frame);
+        }
     }
 }
 
@@ -605,10 +681,17 @@ function _mostrarEvento(texto) {
     }, 3000);
 }
 
-/** Ajusta la opacidad de la viñeta roja según cercanía del Tío y nivel de terror. */
+/** Ajusta la opacidad de la viñeta roja según cercanía del Tío, nivel de terror y flash de captura. */
 function _actualizarVineta() {
     const vineta = document.getElementById('vineta');
     if (!vineta) return;
+
+    if (gestorCams?.capturaActiva) {
+        const cap = gestorCams.capturaOverlay;
+        const opCap = Math.min(0.95, 0.35 + cap.flash * 0.60 + cap.fade * 0.50);
+        vineta.style.opacity = opCap.toFixed(3);
+        return;
+    }
 
     // Desactivada por opción de accesibilidad
     if (!_opciones.vineta) { vineta.style.opacity = '0'; return; }
@@ -700,10 +783,19 @@ function _parpadeoLinternas() {
 // TECLADO EN PARTIDA
 // ════════════════════════════════════════════════════════════════════════
 
+const _DELTA_DIR = { N: [-1, 0], S: [1, 0], E: [0, 1], O: [0, -1] };
+
+function _esCeldaLibre(fila, col) {
+    const g = datosMapa?.grid;
+    if (!g || fila < 0 || col < 0 || fila >= g.length || col >= g[0].length) return true;
+    return g[fila][col] !== 1;
+}
+
 /**
  * Convierte el yaw de la cámara FP y una tecla ('w','s','a','d') en
- * dirección cardinal discreta del mapa ('N','S','E','O').
- * En Three.js, forward con yaw=0 apunta en -Z (Norte, fila-1).
+ * dirección cardinal discreta ('N','S','E','O') con asistencia de esquina:
+ * si la dirección principal choca contra muro pero miras parcialmente hacia un
+ * pasillo lateral abierto, redirige a esa entrada abierta.
  */
 function _dirDesdeYaw(yaw, tecla) {
     let ang = yaw;
@@ -712,10 +804,58 @@ function _dirDesdeYaw(yaw, tecla) {
     else if (tecla === 'd') ang -= Math.PI / 2;
     const vx = -Math.sin(ang); // +X = Este (col+1)
     const vz = -Math.cos(ang); // -Z = Norte (fila-1)
-    if (Math.abs(vx) >= Math.abs(vz)) {
-        return vx >= 0 ? 'E' : 'O';
+
+    const dirX = vx >= 0 ? 'E' : 'O';
+    const dirZ = vz <= 0 ? 'N' : 'S';
+    const principal  = Math.abs(vx) >= Math.abs(vz) ? dirX : dirZ;
+    const secundaria = Math.abs(vx) >= Math.abs(vz) ? dirZ : dirX;
+    const pesoSec    = Math.min(Math.abs(vx), Math.abs(vz));
+
+    // Asistencia para entrar por caminos cuando la cámara apunta en diagonal (>~12°)
+    if (pesoSec >= 0.20 && ultimoFrame) {
+        const actor = (modoPartida === 'tio')
+            ? ultimoFrame.tio
+            : ultimoFrame.mineros?.[0];
+        if (actor && typeof actor.fila === 'number' && typeof actor.col === 'number') {
+            const [dr1, dc1] = _DELTA_DIR[principal];
+            if (!_esCeldaLibre(actor.fila + dr1, actor.col + dc1)) {
+                const [dr2, dc2] = _DELTA_DIR[secundaria];
+                if (_esCeldaLibre(actor.fila + dr2, actor.col + dc2)) {
+                    return secundaria;
+                }
+            }
+        }
     }
-    return vz <= 0 ? 'N' : 'S';
+    return principal;
+}
+
+function _enviarPasoJugador(tecla) {
+    if (!gestorCams || (modoPartida !== 'human' && modoPartida !== 'tio')) return;
+    const dir = _dirDesdeYaw(gestorCams.yawActual, tecla);
+    net.enviarInput({ type: 'step_dir', dir });
+}
+
+function _solicitarPaso(tecla) {
+    const turnoActual = ultimoFrame?.turn ?? 0;
+    if (_pasoEnviadoEnTurno !== turnoActual) {
+        _pasoEnviadoEnTurno = turnoActual;
+        _enviarPasoJugador(tecla);
+    } else if (_colaPasos.length < 1 && _colaPasos[0] !== tecla) {
+        _colaPasos.push(tecla);
+    }
+}
+
+function _procesarPasoTurno(turno) {
+    if (modoPartida !== 'human' && modoPartida !== 'tio') return;
+    if (_colaPasos.length > 0) {
+        const sig = _colaPasos.shift();
+        _pasoEnviadoEnTurno = turno;
+        _enviarPasoJugador(sig);
+    } else if (_teclasDirActivas.length > 0) {
+        const activa = _teclasDirActivas[_teclasDirActivas.length - 1];
+        _pasoEnviadoEnTurno = turno;
+        _enviarPasoJugador(activa);
+    }
 }
 
 function _registrarTeclasPartida() {
@@ -771,10 +911,12 @@ function _registrarTeclasPartida() {
             const k = e.key.toLowerCase();
             if (k === 'w' || k === 's' || k === 'a' || k === 'd') {
                 e.preventDefault();
-                const dir = _dirDesdeYaw(gestorCams.yawActual, k);
-                net.enviarInput({ type: 'step_dir', dir });
+                if (e.repeat) return; // evita pasos fantasmas acumulados tras soltar la tecla
+                if (!_teclasDirActivas.includes(k)) _teclasDirActivas.push(k);
+                _solicitarPaso(k);
                 return;
             }
+            if (e.repeat) return;
             if (k === 'e') { e.preventDefault(); net.enviarInput({ type: 'offer' }); return; }
             if (k === 'f') { e.preventDefault(); net.enviarInput({ type: 'light' }); return; }
             if (k === 'q') { e.preventDefault(); net.enviarInput({ type: 'drop' }); return; }
@@ -786,10 +928,12 @@ function _registrarTeclasPartida() {
             const k = e.key.toLowerCase();
             if (k === 'w' || k === 's' || k === 'a' || k === 'd') {
                 e.preventDefault();
-                const dir = _dirDesdeYaw(gestorCams.yawActual, k);
-                net.enviarInput({ type: 'step_dir', dir });
+                if (e.repeat) return;
+                if (!_teclasDirActivas.includes(k)) _teclasDirActivas.push(k);
+                _solicitarPaso(k);
                 return;
             }
+            if (e.repeat) return;
             if (k === 'r')     { e.preventDefault(); net.enviarInput({ type: 'roar' }); return; }
             if (k === 'g')     { e.preventDefault(); net.enviarInput({ type: 'darkness' }); return; }
             if (k === 'shift') {
@@ -801,13 +945,26 @@ function _registrarTeclasPartida() {
         }
     };
 
+    _listenerTeclasUp = (e) => {
+        const k = e.key.toLowerCase();
+        const idx = _teclasDirActivas.indexOf(k);
+        if (idx !== -1) _teclasDirActivas.splice(idx, 1);
+    };
+
     window.addEventListener('keydown', _listenerTeclas);
+    window.addEventListener('keyup', _listenerTeclasUp);
 }
 
 function _desregistrarTeclasPartida() {
+    _teclasDirActivas.length = 0;
+    _colaPasos.length = 0;
     if (_listenerTeclas) {
         window.removeEventListener('keydown', _listenerTeclas);
         _listenerTeclas = null;
+    }
+    if (_listenerTeclasUp) {
+        window.removeEventListener('keyup', _listenerTeclasUp);
+        _listenerTeclasUp = null;
     }
 }
 
@@ -909,8 +1066,7 @@ function _registrarControlesTactiles() {
     document.querySelectorAll('#tactil-dpad .btn-dir').forEach(btn => {
         btn.addEventListener('click', () => {
             if (!gestorCams || (modoPartida !== 'human' && modoPartida !== 'tio')) return;
-            const dir = _dirDesdeYaw(gestorCams.yawActual, btn.dataset.dir);
-            net.enviarInput({ type: 'step_dir', dir });
+            _solicitarPaso(btn.dataset.dir);
         });
     });
 
@@ -1296,6 +1452,7 @@ function _inicializarOpciones() {
             const v = parseInt(sliderTick.value, 10);
             if (valTick) valTick.textContent = `${v} ms`;
             tickMs = v;
+            _tickUsuarioPersonalizado = true;
             // Comunicar al servidor si hay partida activa
             if (net && ultimoFrame) net.enviarVelocidad(450 / v);
         });

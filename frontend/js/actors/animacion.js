@@ -124,8 +124,9 @@ function _animSoltar(rig, t01) {
     rig._torso.rotation.z = Math.sin(t01 * Math.PI * 3) * 0.15 * (1 - t01);
 }
 
-/** Atrapado: se pliega al suelo */
+/** Atrapado: se pliega al suelo (salvo si está en secuencia de jump scare) */
 function _animAtrapado(rig, t01) {
+    if (rig.capturado) return;
     if (!rig._caderas || !rig._torso) return;
     rig._caderas.position.y = THREE.MathUtils.lerp(0.95, 0.35, t01 * t01);
     rig._torso.rotation.x   = t01 * Math.PI / 2;

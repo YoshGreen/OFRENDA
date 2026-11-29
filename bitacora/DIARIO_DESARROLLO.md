@@ -472,3 +472,16 @@ Usar @media (hover: none) and (pointer: coarse) para garantizar que laptops (inc
 Probar controles tactiles en celular real sobre el despliegue de Render.
 
 ---
+
+## [2026-11-29 12:30] Fase 9 — Rigs JUMPSCARE, Supay mas lento, linterna potente y movimiento fluido
+
+**Hecho:**
+Integrados minero_rig.js y tio_rig.js desde ideas/JUMPSCARE manteniendo escala 0.62 del Supay y setVistaPrimeraPersona. Conectada secuencia completa de Jump Scare (5 fases, camara dedicada con zoom/shake/flash en victimas observadas o jugador, audio y espera antes del informe final). Reducida velocidad de El Supay en config.py y tio_fsm.py (pausas en patrulla, persecucion y tras embestida). Potenciada linterna en minero_rig.js y linterna_fp.js. Mejorado movimiento en main.js (tick_ms 310 en human/tio, sin pasos fantasmas por auto-repeat, asistencia de esquina con mapa y arranque mirando al corredor Sur). Verificado en navegador (0 errores consola/red) y pytest (77 passed).
+
+**Decisiones registradas:**
+Activar camara de jump scare solo si capturan al jugador humano (M1) o a la victima observada en espectador; iniciar human con yaw=PI hacia el corredor abierto Sur.
+
+**Pendiente:**
+Probar en celular real tras el despliegue automatico en Render.
+
+---

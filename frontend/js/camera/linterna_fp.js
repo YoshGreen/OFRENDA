@@ -291,15 +291,15 @@ export class LinternaFP {
         this._texHaz = crearTexturaHazLinterna(256);
         this._texs.push(this._texHaz);
 
-        // Haz principal con textura de lente realista
-        this._spotLight = new THREE.SpotLight(0xfff1d6, 18.0, 26.0, 0.45, 0.30, 1.45);
+        // Haz principal potente con textura de lente realista
+        this._spotLight = new THREE.SpotLight(0xfff4dc, 34.0, 32.0, 0.52, 0.38, 1.15);
         this._spotLight.map = this._texHaz;
         this._spotLight.position.set(0, 0, -0.145);
         this._spotLight.castShadow = !!sombrasActivas;
         if (sombrasActivas) {
             this._spotLight.shadow.mapSize.set(mapSize, mapSize);
             this._spotLight.shadow.camera.near = 0.25;
-            this._spotLight.shadow.camera.far  = 24.0;
+            this._spotLight.shadow.camera.far  = 28.0;
             this._spotLight.shadow.bias        = -0.0006;
         }
         this._manoGrupo.add(this._spotLight);
@@ -404,12 +404,12 @@ export class LinternaFP {
         );
 
         // 4) Haz, parpadeo y lente
-        const factorIntensidad = linternaOn ? Math.max(0.05, intensidad / 3.0) : 0;
+        const factorIntensidad = linternaOn ? Math.max(0.05, intensidad / 4.8) : 0;
         this._intensidadSuave += (factorIntensidad - this._intensidadSuave) * Math.min(1, dt * 20);
 
         this._spotLight.visible = linternaOn;
         this._conoVol.visible   = linternaOn;
-        this._spotLight.intensity = 18.0 * this._intensidadSuave;
+        this._spotLight.intensity = 34.0 * this._intensidadSuave;
         this._luzMano.intensity   = linternaOn ? 0.65 * Math.min(1.1, this._intensidadSuave) : 0.06;
         this._matLente.emissiveIntensity = linternaOn ? 2.2 * this._intensidadSuave : 0.04;
     }

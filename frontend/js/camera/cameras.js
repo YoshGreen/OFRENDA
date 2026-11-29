@@ -104,6 +104,13 @@ export class GestorCamaras {
         /** Tiempo acumulado para el head-bob */
         this._tBob = 0;
 
+        // ── Cámara cinematográfica de Jump Scare ──────────────────────────
+        this._camCaptura = new THREE.PerspectiveCamera(65, aspect, nearFP, far);
+        this._capCam = { activa: false, x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, fov: 65, shake: 0, flash: 0, fade: 0 };
+        this._capActivaPrev = false;
+        this._camPreCaptura = null;
+        this._permitirCamCaptura = false;
+
         // ── Estado ───────────────────────────────────────────────────────
         /** 0 = orbital, 1-3 = minero id, 't' = tío */
         this._idActual = 0;
@@ -121,6 +128,12 @@ export class GestorCamaras {
     /** Cámara activa */
     get camActual() { return this._camActual; }
 
+    /** True si el jump scare de captura está en curso */
+    get capturaActiva() { return !!this._capCam.activa; }
+
+    /** Datos del overlay (flash, fade, shake) de captura */
+    get capturaOverlay() { return this._capCam; }
+
     /** True si la cámara activa es la orbital */
     get esOrbit() { return this._idActual === 0; }
 
@@ -134,6 +147,24 @@ export class GestorCamaras {
     setModoControl(controlHumano, controlTio) {
         this._controlHumano = !!controlHumano;
         this._controlTio    = !!controlTio;
+    }
+
+    /** Define el yaw inicial en FP (ej. mirar hacia el pasillo abierto al empezar). */
+    setYawInicialFP(yaw) {
+        this._fpYaw = yaw;
+        this._fpPitch = 0;
+        this._ultimoGiroManualMs = performance.now();
+    }
+
+    /** Habilita o deshabilita el corte de cámara para la captura actual. */
+    setPermitirCamCaptura(permitir) {
+        this._permitirCamCaptura = !!permitir;
+    }
+
+    /** True si el corte cinemático de cámara debe tomar el control ahora */
+    _debeUsarCamCaptura() {
+        return this._permitirCamCaptura
+            && !!(this._tio?.getCamaraCaptura?.(this._capCam) && this._capCam.activa);
     }
 
     /** Rota la cámara primera persona manualmente (por teclado o mouse). */
@@ -335,6 +366,41 @@ export class GestorCamaras {
     actualizar(frame, dt) {
         this._tBob += dt;
 
+        // ── Jump scare de captura: toma control temporal de la cámara ────
+        if (this._debeUsarCamCaptura()) {
+            if (!this._capActivaPrev) {
+                this._capActivaPrev = true;
+                this._camPreCaptura = this._idActual;
+                this._camActual = this._camCaptura;
+                this._controls.enabled = false;
+                this._linternaFP.grupo.visible = false;
+                this._luzVisionTio.visible = false;
+                this._mina3d.setNieblaTioFP();
+                if (this._tio?.setVistaPrimeraPersona) this._tio.setVistaPrimeraPersona(false);
+            }
+            const c = this._capCam;
+            const jx = (Math.random() - 0.5) * 0.14 * c.shake;
+            const jy = (Math.random() - 0.5) * 0.14 * c.shake;
+            this._camCaptura.position.set(c.x + jx, c.y + jy, c.z);
+            this._camCaptura.lookAt(c.tx, c.ty, c.tz);
+            if (Math.abs(this._camCaptura.fov - c.fov) > 0.2) {
+                this._camCaptura.fov = c.fov;
+                this._camCaptura.updateProjectionMatrix();
+            }
+            return;
+        }
+        if (this._capActivaPrev) {
+            this._capActivaPrev = false;
+            this._permitirCamCaptura = false;
+            const prevId = this._camPreCaptura ?? 0;
+            this._camPreCaptura = null;
+            this.setCamara(prevId);
+            const cur = typeof prevId === 'number' && prevId >= 1 ? this._mineros[prevId - 1] : null;
+            if (cur && (!cur.estaVivo || cur.escapado)) {
+                this.siguiente();
+            }
+        }
+
         // Orbital: solo actualizar controles
         if (this._controls.enabled) {
             this._controls.update();
@@ -435,7 +501,8 @@ export class GestorCamaras {
         const h = this._renderer.domElement.clientHeight;
         const asp = h > 0 ? w / h : 1;
 
-        [this._cam0, ...this._camsFP, this._camTio].forEach(c => {
+        [this._cam0, ...this._camsFP, this._camTio, this._camCaptura].forEach(c => {
+            if (!c) return;
             c.aspect = asp;
             c.updateProjectionMatrix();
         });
