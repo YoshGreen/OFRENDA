@@ -589,3 +589,29 @@ Se mantiene fallback procedural si algun archivo MP3 no carga. caverna2/4/5 se i
 Verificar en navegador el balance de volumen de caverna1 vs caverna2-5 y jumpscare.
 
 ---
+
+## [2026-11-29 22:47] Fase 9 — Entrenamiento Q-Learning 5000 eps sin exploit (ql_botin)
+
+**Hecho:**
+Completada corrida Q-Learning 5000 episodios con 3 mineros, SOLTAR_CARGA=-25.0 y ESCAPAR_VACIO=-35.0 (seed=42) en 13601.6s. Escape rate ultimos 500 ep: 7.60% (33.33% en tramos finales). Brain guardado en backend/models/20261129T190019_q_learning_g095_a02_s42.
+
+**Decisiones registradas:**
+Penalizar SOLTAR_CARGA y ESCAPAR_VACIO evita que la IA tire el mineral para escapar ligero; 3 mineros con ofrenda obligatoria y salida opuesta requiere mayor exploracion.
+
+**Pendiente:**
+Probar ql_botin en el juego.
+
+---
+
+## [2026-11-30 01:22] Fase 9 — Entrenamiento largo 10000 eps Q-Learning y SARSA v2
+
+**Hecho:**
+Entrenados q_maestro_v2 (10000 eps, escape ult. 500 ep 11.60%, run 20261129T175504_q_learning_g095_a015_s42) y sarsa_maestro_v2 (10000 eps, escape ult. 500 ep 34.93%, run 20261129T175516_sarsa_g095_a02_s7) contra Supay con cadencia reducida.
+
+**Decisiones registradas:**
+Mantener ambos modelos v2 para comparar comportamiento prudente (SARSA) vs arriesgado (Q-Learning) en Duelo y Observar.
+
+**Pendiente:**
+Ninguno.
+
+---
