@@ -253,7 +253,8 @@ export class Menu3D {
         // Rig real del Supay (ya viene escalado ~2.25 m en TioRig) para entrar completo bajo el dintel
         this._tioRig = new TioRig(this._escena);
         this._tioRig._grupo.position.set(0.3, 0, -8.5);
-        this._tioRig._grupo.rotation.y = 0; // mirando hacia la cámara
+        this._tioRig._grupo.rotation.y = Math.PI; // mirando hacia la cámara (+Z)
+        this._tioRig._targetYaw = Math.PI;        // evita que _tickInterpolacion lo gire de espaldas
         this._tioRig._grupo.visible = false;
         this._supayVisibleAntes = false;
 
@@ -373,42 +374,63 @@ export class Menu3D {
         this._pivoteLampara.rotation.z = Math.sin(t * 0.95) * 0.055;
         this._pivoteLampara.rotation.x = Math.cos(t * 0.72) * 0.025;
 
-        // Ciclo dramático de 9.5 s:
-        // 0.0 - 5.2s: túnel estable con leve parpadeo, sin Supay
-        // 5.2 - 5.7s: falla eléctrica rápida
-        // 5.7 - 7.8s: la luz regresa en destellos y El Supay aparece acechando al fondo
-        // 7.8 - 8.2s: apagón breve
-        // 8.2 - 9.5s: la luz vuelve normal y El Supay desapareció
-        const fase = t % 9.5;
+        // Ciclo dramático de 21.0 s:
+        //  0.0 -  2.0s: túnel estable vacío
+        //  2.0 -  2.4s: falla eléctrica rápida
+        //  2.4 -  7.4s: 1ra aparición — se queda parado un largo rato (5s) mirando al frente
+        //  7.4 -  7.8s: apagón breve (desaparece)
+        //  7.8 - 15.8s: largo rato sin que aparezca nada (8s)
+        // 15.8 - 16.2s: falla eléctrica intensa
+        // 16.2 - 17.7s: 2da aparición — aparece al fondo y corre rápido hacia adelante
+        // 17.7 - 18.2s: apagón brusco (desaparece)
+        // 18.2 - 21.0s: luz normal y túnel vacío
+        const fase = t % 21.0;
         let factorLuz = 0.92 + 0.06 * Math.sin(t * 13.7) + 0.02 * Math.sin(t * 31.1);
         let mostrarSupay = false;
+        let estadoSupay = 'quieto'; // 'quieto' | 'corre'
 
-        if (fase >= 5.2 && fase < 5.7) {
+        if (fase >= 2.0 && fase < 2.4) {
             factorLuz = Math.abs(Math.sin(t * 48)) * 0.35;
-        } else if (fase >= 5.7 && fase < 7.8) {
-            // Destellos mientras El Supay acecha
-            factorLuz = 0.45 + 0.55 * Math.abs(Math.sin(t * 23.0));
+        } else if (fase >= 2.4 && fase < 7.4) {
+            // Parado un largo rato mirando de frente
+            factorLuz = 0.65 + 0.25 * Math.sin(t * 7.0);
             mostrarSupay = true;
-        } else if (fase >= 7.8 && fase < 8.2) {
-            factorLuz = 0.06; // apagón breve
+            estadoSupay = 'quieto';
+        } else if (fase >= 7.4 && fase < 7.8) {
+            factorLuz = 0.05; // apagón breve
+        } else if (fase >= 15.8 && fase < 16.2) {
+            factorLuz = Math.abs(Math.sin(t * 52)) * 0.30;
+        } else if (fase >= 16.2 && fase < 17.7) {
+            // Aparece al fondo y corre rápido hacia adelante con destellos
+            factorLuz = 0.45 + 0.55 * Math.abs(Math.sin(t * 28.0));
+            mostrarSupay = true;
+            estadoSupay = 'corre';
+        } else if (fase >= 17.7 && fase < 18.2) {
+            factorLuz = 0.04; // apagón brusco
         }
 
         this._luzBombilla.intensity = 7.5 * factorLuz;
         this._matBombilla.emissiveIntensity = 3.2 * factorLuz;
-        this._luzFondo.intensity = mostrarSupay ? 4.8 : 2.6 * factorLuz;
+        this._luzFondo.intensity = mostrarSupay ? (estadoSupay === 'corre' ? 5.8 : 4.6) : 2.6 * factorLuz;
 
         if (this._tioRig) {
             this._tioRig._grupo.visible = mostrarSupay;
             if (mostrarSupay) {
-                // Cuando reaparece, avanza ligeramente hacia la cámara dentro del marco del túnel
-                const progreso = (fase - 5.7) / 2.1;
-                const zActual = -9.2 + progreso * 2.6;
+                let zActual;
+                if (estadoSupay === 'quieto') {
+                    zActual = -10.5;
+                    this._tioRig._modo = 0;
+                } else {
+                    // Corre rápido desde el fondo (-13.5) hacia adelante (-4.2)
+                    const progreso = (fase - 16.2) / 1.5;
+                    zActual = -13.5 + progreso * 9.3;
+                    this._tioRig._modo = 2;
+                }
                 this._tioRig._grupo.position.z = zActual;
-                this._tioRig._modo = 1;
                 this._tioRig.tick(dt);
                 if (this._luzSupay) {
                     this._luzSupay.position.z = zActual + 2.2;
-                    this._luzSupay.intensity = 3.2 * factorLuz;
+                    this._luzSupay.intensity = (estadoSupay === 'corre' ? 4.0 : 2.5) * factorLuz;
                 }
             } else if (this._luzSupay) {
                 this._luzSupay.intensity = 0;

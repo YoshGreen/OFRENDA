@@ -24,6 +24,7 @@ import { MineroRig }         from '/js/actors/minero_rig.js';
 import { TioRig }            from '/js/actors/tio_rig.js';
 import { GestorAnimaciones } from '/js/actors/animacion.js';
 import { Menu3D }            from '/js/screens/menu_3d.js';
+import { VisorPersonajes }   from '/js/screens/visor_personajes.js';
 import { AudioProcedural }   from '/js/audio/audio_procedural.js';
 
 // ════════════════════════════════════════════════════════════════════════
@@ -87,9 +88,11 @@ let _sacudidaVelY = 0;
 /** Acumulador de tiempo entre pisadas del Tío */
 let _tPisada = 0;
 
-// ── Fondo 3D del menú ─────────────────────────────────────────────────────
+// ── Fondo 3D del menú y visor de personajes ───────────────────────────────
 /** @type {Menu3D|null} */
 let _menu3d = null;
+/** @type {VisorPersonajes|null} */
+let _visorPersonajes = null;
 
 // ── Sistema de audio ──────────────────────────────────────────────────────
 /** @type {AudioProcedural} Singleton de audio (creado una sola vez) */
@@ -144,6 +147,17 @@ function mostrarPantalla(idPantalla) {
         }
     } else {
         if (_menu3d) _menu3d.detener();
+    }
+
+    // Visor 3D de personajes: iniciar / detener según pantalla activa
+    if (idPantalla === 'pantalla-personajes') {
+        if (!_visorPersonajes) {
+            const canvasV = document.getElementById('canvas-personajes');
+            if (canvasV) _visorPersonajes = new VisorPersonajes(canvasV, _audio);
+        }
+        _visorPersonajes?.iniciar();
+    } else {
+        if (_visorPersonajes) _visorPersonajes.detener();
     }
 
     // Atmósfera de audio según pantalla
@@ -521,7 +535,7 @@ function _onFrame(frame) {
             else if (tipo.includes('escapó'))          _audio.campanillaEscape();
             else if (tipo.includes('atrapado'))        _audio.muerteMinero('atrapado');
             else if (tipo.includes('sin_batería'))     _audio.muerteMinero('bateria');
-            else if (tipo === 'embestida' || tipo.includes('ofendió')) _audio.jumpscareSupay();
+            else if (tipo === 'embestida' || tipo.includes('ofendió')) { _audio.rugidoTio(); huboRugido = true; }
             else if (tipo === 'rugido') { _audio.rugidoTio(); huboRugido = true; }
         });
     }
@@ -1283,10 +1297,13 @@ function _limpiarPartida() {
 
 function _inicializarMenu() {
     // ── Menú principal ───────────────────────────────────────────────────
-    _on('btn-jugar',   'click', () => { _refrescarReplays(); mostrarPantalla('pantalla-modos'); });
-    _on('btn-como',    'click', () => mostrarPantalla('pantalla-como'));
-    _on('btn-opciones','click', () => mostrarPantalla('pantalla-opciones'));
-    _on('btn-acerca',  'click', () => mostrarPantalla('pantalla-como'));
+    _on('btn-jugar',      'click', () => { _refrescarReplays(); mostrarPantalla('pantalla-modos'); });
+    _on('btn-personajes', 'click', () => mostrarPantalla('pantalla-personajes'));
+    _on('btn-como',       'click', () => mostrarPantalla('pantalla-como'));
+    _on('btn-opciones',   'click', () => mostrarPantalla('pantalla-opciones'));
+    _on('btn-acerca',     'click', () => mostrarPantalla('pantalla-como'));
+
+    _inicializarVisorPersonajes();
 
     // ── Botones con data-volver ──────────────────────────────────────────
     document.querySelectorAll('[data-volver]').forEach(btn => {
@@ -1384,6 +1401,55 @@ function _inicializarMenu() {
 
     // ── Pantalla de Opciones ─────────────────────────────────────────────
     _inicializarOpciones();
+}
+
+function _inicializarVisorPersonajes() {
+    const animsMinero = document.getElementById('visor-anims-minero');
+    const animsTio    = document.getElementById('visor-anims-tio');
+    const lblLinterna = document.getElementById('lbl-visor-linterna');
+
+    document.querySelectorAll('.btn-visor[data-personaje]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const p = btn.dataset.personaje;
+            document.querySelectorAll('.btn-visor[data-personaje]').forEach(b => b.classList.remove('activo'));
+            btn.classList.add('activo');
+
+            const esMinero = (p === 'minero');
+            if (animsMinero) animsMinero.style.display = esMinero ? '' : 'none';
+            if (animsTio)    animsTio.style.display    = esMinero ? 'none' : '';
+            if (lblLinterna) lblLinterna.style.display = esMinero ? '' : 'none';
+
+            // Marcar primera animación activa del personaje seleccionado
+            const cont = esMinero ? animsMinero : animsTio;
+            if (cont) {
+                cont.querySelectorAll('.btn-visor-anim').forEach((b, idx) => {
+                    b.classList.toggle('activo', idx === 0);
+                });
+            }
+            _visorPersonajes?.seleccionarPersonaje(p);
+        });
+    });
+
+    document.querySelectorAll('.btn-visor-anim[data-anim]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const grupo = btn.closest('.visor-anim-grid');
+            grupo?.querySelectorAll('.btn-visor-anim').forEach(b => b.classList.remove('activo'));
+            btn.classList.add('activo');
+            _visorPersonajes?.setAnimacion(btn.dataset.anim);
+        });
+    });
+
+    const chkLuz = document.getElementById('chk-visor-luz');
+    if (chkLuz) {
+        chkLuz.addEventListener('change', () => _visorPersonajes?.setLuzEstudio(chkLuz.checked));
+    }
+
+    const chkLinterna = document.getElementById('chk-visor-linterna');
+    if (chkLinterna) {
+        chkLinterna.addEventListener('change', () => _visorPersonajes?.setLinternaMinero(chkLinterna.checked));
+    }
+
+    _on('btn-visor-reset', 'click', () => _visorPersonajes?.resetearVista());
 }
 
 // ── Helpers de DOM ───────────────────────────────────────────────────────

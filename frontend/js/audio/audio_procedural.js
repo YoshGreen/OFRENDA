@@ -54,9 +54,18 @@ export class AudioProcedural {
         this._tGoteo   = 0;
         this._tSusurro = 0;
 
+        // ── Audio real (MP3 en /assets/audio/) ───────────────────────────
+        this._buffers              = new Map();
+        this._caverna1Src          = null;
+        this._caverna1Gain         = null;
+        this._cavernaExtraSrc      = null;
+        this._tSiguienteCaverna    = 6;
+        this._colaCaverna3Pendiente = false;
+        this._ultimoCavernaExtra   = '';
+
         // Volúmenes configurables (0-1)
         this.volMaster   = 0.9;
-        this.volAmbiente = 0.6;
+        this.volAmbiente = 0.2;
         this.volSfx      = 0.85;
         this.volTerror   = 0.75;
     }
@@ -128,6 +137,7 @@ export class AudioProcedural {
 
         this._iniciarAmbienteMenu();
         this._iniciarAmbienteCaverna();
+        this._precargarAudios();
 
         // Aplicar escena actual inmediatamente
         this.setEscena(this._escena);
@@ -138,6 +148,7 @@ export class AudioProcedural {
      * @param {'menu'|'juego'|'pausa'|'informe'} escena
      */
     setEscena(escena) {
+        const escenaAnterior = this._escena;
         this._escena = escena;
         if (!this._iniciado || !this._ctx) return;
 
@@ -145,8 +156,8 @@ export class AudioProcedural {
         const fade = 1.0;
 
         const targetMenu  = (escena === 'menu') ? 1.0 : 0.0;
-        const targetJuego = (escena === 'juego') ? 1.0
-                          : (escena === 'pausa') ? 0.25
+        const targetJuego = (escena === 'juego') ? 0.35
+                          : (escena === 'pausa') ? 0.12
                           : 0.0;
 
         if (this._menuAmbGain) {
@@ -163,6 +174,31 @@ export class AudioProcedural {
             this._terrorGain.gain.cancelScheduledValues(t);
             this._terrorGain.gain.setValueAtTime(this._terrorGain.gain.value, t);
             this._terrorGain.gain.linearRampToValueAtTime(0, t + 0.4);
+        }
+
+        // Control de caverna1.mp3 (bucle constante de partida) y sonidos intercalados
+        if (escena === 'juego') {
+            this._iniciarCaverna1();
+            if (this._caverna1Gain) {
+                this._caverna1Gain.gain.cancelScheduledValues(t);
+                this._caverna1Gain.gain.setValueAtTime(this._caverna1Gain.gain.value, t);
+                this._caverna1Gain.gain.linearRampToValueAtTime(0.36, t + 0.8);
+            }
+            if (escenaAnterior !== 'pausa' && escenaAnterior !== 'juego') {
+                this._tSiguienteCaverna     = 4 + Math.random() * 5;
+                this._colaCaverna3Pendiente = false;
+                this._ultimoCavernaExtra    = '';
+            }
+        } else if (escena === 'pausa') {
+            if (this._caverna1Gain) {
+                this._caverna1Gain.gain.cancelScheduledValues(t);
+                this._caverna1Gain.gain.setValueAtTime(this._caverna1Gain.gain.value, t);
+                this._caverna1Gain.gain.linearRampToValueAtTime(0.12, t + 0.4);
+            }
+        } else {
+            this._detenerCaverna1();
+            this._detenerCavernaExtra();
+            this._colaCaverna3Pendiente = false;
         }
     }
 
@@ -182,6 +218,7 @@ export class AudioProcedural {
         this._tickLatido(dt);
         this._tickGoteo(dt);
         this._tickSusurros(terror, dt);
+        this._tickCavernaExtras(dt);
     }
 
     /**
@@ -419,10 +456,16 @@ export class AudioProcedural {
     }
 
     /**
-     * Efecto: Jumpscare del Supay (impacto sub-grave + grito metálico disonante + estallido).
+     * Efecto: Jumpscare del Supay (usa jumpscare.mp3 cuando atrapa a un minero).
      */
     jumpscareSupay() {
         if (!this._iniciado || !this._ctx) return;
+
+        // Priorizar archivo jumpscare.mp3 si está cargado
+        if (this._reproducirBuffer('jumpscare', 0.95, this._sfxGain, 0.2)) {
+            return;
+        }
+
         const ctx = this._ctx;
         const t   = ctx.currentTime;
 
@@ -673,10 +716,13 @@ export class AudioProcedural {
     /** Libera todos los recursos de audio. */
     dispose() {
         if (!this._ctx) return;
+        this._detenerCaverna1();
+        this._detenerCavernaExtra();
         this._nodosAmbiente.forEach(n => {
             try { n.stop(); } catch (_) {}
         });
         this._nodosAmbiente = [];
+        this._buffers.clear();
         try { this._ctx.close(); } catch (_) {}
         this._ctx          = null;
         this._masterGain   = null;
@@ -841,6 +887,159 @@ export class AudioProcedural {
                 this._tSusurro = 0;
                 this._susurroEspectral();
             }
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // PRIVADOS — AUDIO REAL (MP3 EN /assets/audio/)
+    // ══════════════════════════════════════════════════════════════════════
+
+    _precargarAudios() {
+        const nombres = [
+            'caverna1', 'caverna2', 'caverna3', 'caverna4', 'caverna5', 'jumpscare'
+        ];
+        nombres.forEach(async (nombre) => {
+            try {
+                const resp = await fetch(`/assets/audio/${nombre}.mp3`);
+                if (!resp.ok) return;
+                const ab = await resp.arrayBuffer();
+                if (!this._ctx) return;
+                const buf = await this._ctx.decodeAudioData(ab);
+                this._buffers.set(nombre, buf);
+                // Si caverna1 termina de cargar estando ya en partida, arrancarlo
+                if (nombre === 'caverna1' && this._escena === 'juego' && !this._caverna1Src) {
+                    this._iniciarCaverna1();
+                }
+            } catch (_) {
+                // Silencioso: si falta algún archivo, se mantiene el respaldo procedural
+            }
+        });
+    }
+
+    _reproducirBuffer(nombre, vol = 0.8, destino = null, reverbMix = 0) {
+        const buf = this._buffers.get(nombre);
+        if (!buf || !this._ctx) return null;
+
+        const src = this._ctx.createBufferSource();
+        src.buffer = buf;
+
+        const g = this._ctx.createGain();
+        g.gain.value = vol;
+
+        src.connect(g);
+        g.connect(destino || this._sfxGain);
+
+        if (reverbMix > 0 && this._reverbNode) {
+            const gRev = this._ctx.createGain();
+            gRev.gain.value = reverbMix;
+            g.connect(gRev);
+            gRev.connect(this._reverbNode);
+        }
+
+        src.start();
+        return src;
+    }
+
+    _iniciarCaverna1() {
+        if (!this._ctx || this._caverna1Src) return;
+        const buf = this._buffers.get('caverna1');
+        if (!buf) return;
+
+        const t = this._ctx.currentTime;
+        const g = this._ctx.createGain();
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.36, t + 1.0); // volumen medio constante de fondo
+        g.connect(this._ambGain);
+
+        const src = this._ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop   = true;
+        src.connect(g);
+        src.start(t);
+
+        this._caverna1Src  = src;
+        this._caverna1Gain = g;
+    }
+
+    _detenerCaverna1() {
+        if (!this._caverna1Src) return;
+        const src  = this._caverna1Src;
+        const gain = this._caverna1Gain;
+        this._caverna1Src  = null;
+        this._caverna1Gain = null;
+
+        if (this._ctx && gain) {
+            const t = this._ctx.currentTime;
+            gain.gain.cancelScheduledValues(t);
+            gain.gain.setValueAtTime(gain.gain.value, t);
+            gain.gain.linearRampToValueAtTime(0.001, t + 0.5);
+            try { src.stop(t + 0.55); } catch (_) {}
+        } else {
+            try { src.stop(); } catch (_) {}
+        }
+    }
+
+    _detenerCavernaExtra() {
+        if (!this._cavernaExtraSrc) return;
+        try { this._cavernaExtraSrc.stop(); } catch (_) {}
+        this._cavernaExtraSrc = null;
+    }
+
+    _tickCavernaExtras(dt) {
+        if (this._cavernaExtraSrc) return; // esperar a que termine el actual
+
+        this._tSiguienteCaverna -= dt;
+        if (this._tSiguienteCaverna > 0) return;
+
+        let elegido = '';
+        if (this._colaCaverna3Pendiente && this._buffers.has('caverna3')) {
+            // caverna3 siempre aparece 10-18 s después de caverna2
+            elegido = 'caverna3';
+            this._colaCaverna3Pendiente = false;
+        } else {
+            const pool = ['caverna2', 'caverna4', 'caverna5'].filter(n => this._buffers.has(n));
+            if (pool.length === 0) {
+                this._tSiguienteCaverna = 6;
+                return;
+            }
+            const sinRepetir = pool.length > 1
+                ? pool.filter(n => n !== this._ultimoCavernaExtra)
+                : pool;
+            elegido = sinRepetir[Math.floor(Math.random() * sinRepetir.length)];
+        }
+
+        const buf = this._buffers.get(elegido);
+        if (!buf) {
+            this._tSiguienteCaverna = 8;
+            return;
+        }
+
+        const vol = elegido === 'caverna2' ? 0.58
+                  : elegido === 'caverna5' ? 0.55
+                  : 0.50;
+
+        const src = this._reproducirBuffer(elegido, vol, this._ambGain, 0.25);
+        if (!src) {
+            this._tSiguienteCaverna = 8;
+            return;
+        }
+
+        this._cavernaExtraSrc    = src;
+        this._ultimoCavernaExtra = elegido;
+
+        src.onended = () => {
+            if (this._cavernaExtraSrc === src) {
+                this._cavernaExtraSrc = null;
+            }
+        };
+
+        if (elegido === 'caverna2') {
+            // Programar caverna3 en un rango aleatorio de 10 a 18 segundos tras caverna2
+            this._colaCaverna3Pendiente = true;
+            this._tSiguienteCaverna = 10 + Math.random() * 8;
+        } else {
+            // Pausa aleatoria entre sonidos intercalados
+            this._tSiguienteCaverna = 8 + Math.random() * 10;
         }
     }
 

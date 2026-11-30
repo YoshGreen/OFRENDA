@@ -485,3 +485,107 @@ Activar camara de jump scare solo si capturan al jugador humano (M1) o a la vict
 Probar en celular real tras el despliegue automatico en Render.
 
 ---
+
+## [2026-11-29 12:45] Fase 9 — Visor 3D de personajes (Minero y Supay)
+
+**Hecho:**
+Creado frontend/js/screens/visor_personajes.js con escena de inspeccion 360 (OrbitControls), pedestal, luz de estudio/mina y selector de animaciones: Minero (reposo, caminata, con carga/oro, picar, ofrendar, linterna) y Supay (patrullar, rugido/alerta, persecucion, Jump Scare/embestida). Agregado boton Personajes al menu y pantalla #pantalla-personajes en index.html, styles.css y main.js.
+
+**Decisiones registradas:**
+VisorPersonajes reutiliza directamente MineroRig y TioRig para que cualquier rediseno futuro en los modelos se refleje automaticamente en el visor.
+
+**Pendiente:**
+Inspeccionar visualmente en navegador y redisenar anatomia de MineroRig/TioRig segun preferencia.
+
+---
+
+## [2026-11-29 13:22] Fase 9 — Rediseno realista de MineroRig segun concept art
+
+**Hecho:**
+Redisenado frontend/js/actors/minero_rig.js con texturas procedurales de tela/barro/cuero/casco, casco bronce con cresta y ala completa, barboquejo, lampara con cable curvo, rostro humano proporcionado, respirador de doble filtro con tapones neones, chaqueta con bolsillos verdes, franjas reflectantes, parche bandera de Bolivia, bateria lateral, mochila base con correas, pantalon cargo y botas con barro. Corregida orientacion frontal (rotation.y=PI) en visor_personajes.js.
+
+**Decisiones registradas:**
+Se mantiene la jerarquia de pivotes, nombres de atributos internos (_saco, _linterna, _ojos, _pupilas) y API publica de MineroRig para compatibilidad total con animacion.js, cameras.js y VisorPersonajes.
+
+**Pendiente:**
+Revisar MineroRig en el Visor de Personajes y pasar al rediseno del Supay (TioRig).
+
+---
+
+## [2026-11-29 13:31] Fase 9 — MineroRig organico con Capsule/Lathe/Extrude y postura natural
+
+**Hecho:**
+Actualizado frontend/js/actors/minero_rig.js: torso y pelvis organicos con LatheGeometry, brazos/piernas/guantes con CapsuleGeometry, craneo esculpido (pomulos/mandibula) con casco elevado para visibilidad del rostro, bolsillos/hebilla/suelas dentadas con ExtrudeGeometry biselada, botas de goma humeda (roughness 0.35), postura natural en guardia y mameluco azul marino legible en penumbra.
+
+**Decisiones registradas:**
+Se mantiene la jerarquia de pivotes y API publica para compatibilidad total con animacion.js, cameras.js y VisorPersonajes.
+
+**Pendiente:**
+Inspeccionar en Visor de Personajes y pasar al rediseno del Supay (TioRig).
+
+---
+
+## [2026-11-29 15:47] Fase 9 — Hotfix MineroRig: metodos de captura para evitar cuelgue al morir
+
+**Hecho:**
+Restaurados setCapturado(), capturado, ponerEnMundo() y ocultar() en frontend/js/actors/minero_rig.js, necesarios para tio_rig.iniciarCaptura() y animacion.js. Sin estos metodos, _onFrame lanzaba TypeError al atrapar un minero e impedia llegar a _terminarPartida().
+
+**Decisiones registradas:**
+Se mantiene visible _grupo mientras _capturado es true para reproducir la animacion de captura en manos de El Tio.
+
+**Pendiente:**
+Probar captura y fin de partida en navegador con Ctrl+Shift+R.
+
+---
+
+## [2026-11-29 17:28] Fase 9 — Rediseno de TioRig (Supay) segun imagen de referencia
+
+**Hecho:**
+Redisenado frontend/js/actors/tio_rig.js segun concept art: cuerpo alto, delgado y fibroso con piel rojo vino/carmesi humeda (_texCarbon adaptado a fibras musculares), torso con costillas marcadas bajo piel y abdomen hundido, brazos y piernas largos con dedos con garras, rostro humanoide demoniaco con cabello negro largo y lacio, cuernos gruesos curvos anillados, ojos rojo-brasa, puro con brasa/humo y serpentinas coloridas de ch'alla colgando del cuello. Ajustado visor_personajes.js para caminata y encuadre del nuevo Supay.
+
+**Decisiones registradas:**
+Se conservan intactos todos los pivotes (_caderas, _torso, _cabeza, _mandibula, _brazos, _piernas, _cola, _jirones) y la cinematica de captura/rugido/embestida.
+
+**Pendiente:**
+Inspeccionar el nuevo Supay en el Visor de Personajes y en partida.
+
+---
+
+## [2026-11-29 17:39] Fase 9 — Supay detallado: rostro esculpido, pose abierta y piel mate
+
+**Hecho:**
+Corregido signo de rotacion Z en brazos de tio_rig.js para lograr la pose abierta depredadora con garras extendidas; reducida _luzBrasa (0.38) para no quemar la cara; esculpido rostro con nariz/aletas, pomulos, ceno en V, cabello negro en partido al medio con mechones curvos, ojos amarillo-dorado brillantes con pupila vertical, piel rojo vino mate (roughness 0.72), cuernos mate, pies apoyados en el suelo (H_CADERAS=1.66) y 7 serpentinas rizadas.
+
+**Decisiones registradas:**
+Invertido signo de bIz/bDz (-0.52/+0.52) porque en Three.js el brazo -X abre hacia afuera con Z negativo y +X con Z positivo.
+
+**Pendiente:**
+Inspeccionar en Visor de Personajes con Ctrl+Shift+R.
+
+---
+
+## [2026-11-29 17:43] Fase 9 — Ojos del Supay con esclerotica negra e iris amarillo
+
+**Hecho:**
+Anadida textura procedural _texOjoSupay() en tio_rig.js: esclerotica negra humeda y disco frontal con iris amarillo brillante, halo ambar y pupila negra redonda.
+
+**Decisiones registradas:**
+Se usa CircleGeometry frontal sobre la esfera de esclerotica negra para evitar distorsion UV y mantener el brillo emisivo en la oscuridad.
+
+**Pendiente:**
+Revisar en Visor de Personajes con Ctrl+Shift+R.
+
+---
+
+## [2026-11-29 18:25] Fase 9 — Integracion de MP3 de caverna y jumpscare en AudioProcedural
+
+**Hecho:**
+Integrados los archivos de frontend/assets/audio/ en audio_procedural.js: precarga via fetch+decodeAudioData, caverna1.mp3 en bucle constante a volumen medio durante la partida (atenuado en pausa y detenido al salir del nivel), planificador intercalado con pausas aleatorias para caverna2/caverna4/caverna5 (sin repetir dos seguidos y sin solaparse) con caverna3.mp3 disparandose 10-18s despues de caverna2.mp3, y jumpscare.mp3 exclusivo cuando El Tio atrapa a un minero (ajustado embestida/ofendio en main.js a rugidoTio). node --check limpio y 87/87 pytest PASS.
+
+**Decisiones registradas:**
+Se mantiene fallback procedural si algun archivo MP3 no carga. caverna2/4/5 se intercalan aleatoriamente con pausas de 8-18s, mientras caverna3 queda encadenado 10-18s despues de caverna2 segun especificacion del usuario.
+
+**Pendiente:**
+Verificar en navegador el balance de volumen de caverna1 vs caverna2-5 y jumpscare.
+
+---

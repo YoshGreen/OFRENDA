@@ -131,7 +131,7 @@ class Recompensa:
     ESCAPAR_CON_MINERAL_BASE: float = 50.0
     ESCAPAR_CON_PLATA_UNIT: float = 30.0
     ESCAPAR_CON_ORO_UNIT: float = 70.0
-    ESCAPAR_VACIO: float = -10.0
+    ESCAPAR_VACIO: float = -35.0
     PICAR_PLATA: float = 4.0
     PICAR_ORO: float = 8.0
     RECOGER_SOLTADO: float = 0.0
@@ -139,7 +139,7 @@ class Recompensa:
     ACCION_INVALIDA: float = -4.0
     OFRENDAR: float = -6.0
     APAGAR_LINTERNA: float = -2.0
-    SOLTAR_CARGA: float = -3.0
+    SOLTAR_CARGA: float = -25.0
     RECARGAR: float = 5.0
     CAPTURADO: float = -100.0
     SIN_BATERIA: float = -100.0

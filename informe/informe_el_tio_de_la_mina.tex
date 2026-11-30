@@ -1,0 +1,894 @@
+\documentclass[12pt,a4paper]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{grffile}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{geometry}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\usepackage{listings}
+\usepackage{fancyhdr}
+
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,babel}
+
+\geometry{
+	a4paper,
+	left=2.5cm,
+	right=2.5cm,
+	top=2.5cm,
+	bottom=2.5cm,
+	headheight=14pt
+}
+\setlength{\emergencystretch}{3em}
+
+\hypersetup{
+	colorlinks=true,
+	linkcolor=blue!55!black,
+	urlcolor=blue!65!black,
+	citecolor=green!45!black
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textit{OFRENDA: El Tío de la Mina (RL 3D)}}
+\fancyhead[R]{\small\textit{Machine Learning (DAT-255)}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\lstset{
+	basicstyle=\ttfamily\small,
+	breaklines=true,
+	frame=single,
+	backgroundcolor=\color{gray!6},
+	keywordstyle=\color{blue!60!black}\bfseries,
+	commentstyle=\color{green!45!black},
+	stringstyle=\color{red!55!black}
+}
+
+\begin{document}
+
+% ==============================================================================
+% CARÁTULA
+% ==============================================================================
+\begin{titlepage}
+	\centering
+	{\Large\bfseries UNIVERSIDAD MAYOR DE SAN ANDRÉS}\\[0.3cm]
+	{\large FACULTAD DE CIENCIAS PURAS Y NATURALES}\\[0.2cm]
+	{\large CARRERA DE INFORMÁTICA}\\[0.5cm]
+	
+	\IfFileExists{figuras/LOGOumsa.png}{\includegraphics[width=0.45\linewidth]{figuras/LOGOumsa.png}}{%
+		\IfFileExists{figuras/LOGOumsa.jpg}{\includegraphics[width=0.45\linewidth]{figuras/LOGOumsa.jpg}}{%
+			\fbox{\parbox[c][3.8cm][c]{0.45\linewidth}{\centering \textbf{Logo UMSA}\\[0.2cm](figuras/LOGOumsa)}}}}\\[0.5cm]
+	
+	{\LARGE\bfseries OFRENDA: El Tío de la Mina --- Videojuego 3D de Terror en Navegador con Aprendizaje por Refuerzo (Q-Learning y SARSA)\\[0.35cm]
+		\large Modelado Semi-MDP Multi-Agente, Servidor Autoritativo en FastAPI, Mundo Procedural 3D en Three.js, Bitácora Reproducible y Evaluación Experimental}\\[0.6cm]
+	
+	\begin{flushleft}
+		\hspace{1.5cm}\textbf{MATERIA:} Machine Learning (DAT-255)\\[0.2cm]
+		\hspace{1.5cm}\textbf{DOCENTE:} M.Sc. Menfy Morales Rios\\[0.2cm]
+		\hspace{1.5cm}\textbf{ESTUDIANTE:}\\[0.15cm]
+		\hspace{2.2cm}Cordova Avendaño Yoshua Aaron\\[0.3cm]
+		\hspace{1.5cm}\textbf{INFORMACIÓN DEL PROYECTO Y ACCESO PÚBLICO:}\\[0.15cm]
+		\hspace{2.2cm}\textbf{Repositorio GitHub:} \url{https://github.com/YoshGreen/OFRENDA}\\[0.15cm]
+		\hspace{2.2cm}\textbf{Plataforma Web en Línea (Render):} \url{https://ofrenda-r3sh.onrender.com/}\\[0.15cm]
+	\end{flushleft}
+	
+	\vfill
+	{\large\bfseries LA PAZ -- BOLIVIA}\\[0.15cm]
+	{\large\bfseries Gestión Académica 2026}
+\end{titlepage}
+
+% ==============================================================================
+% ÍNDICES
+% ==============================================================================
+\tableofcontents
+\clearpage
+\listoffigures
+\listoftables
+\clearpage
+
+% ==============================================================================
+% CAPÍTULO 1: INTRODUCCIÓN Y CONTEXTO
+% ==============================================================================
+\chapter{Introducción y Contexto del Proyecto}
+
+\section{Resumen Ejecutivo}
+\textbf{OFRENDA: El Tío de la Mina (RL 3D)} es un videojuego 3D de terror en navegador inspirado en la tradición minera del Cerro Rico de Potosí, Bolivia. En este entorno interactivo, una cuadrilla de mineros controlada mediante \textbf{Aprendizaje por Refuerzo (RL) tabular puro} ---utilizando los algoritmos clásicos \textbf{Q-Learning} (\textit{off-policy}) y \textbf{SARSA} (\textit{on-policy})--- explora un socavón discreto de $24 \times 24$ celdas en busca de vetas de plata y oro, gestionando su avaricia (peso transportado y enfriamiento temporal), el nivel de batería de su linterna de carburo y las ofrendas rituales (\textit{ch'alla}) para escapar con vida de \textbf{El Tío} (Supay), una entidad demoníaca gobernada por una Máquina de Estados Finitos (FSM) probabilística.
+
+El sistema fue concebido como proyecto académico para la materia de \textbf{Machine Learning (DAT-255)} de la Carrera de Informática de la Universidad Mayor de San Andrés (UMSA). Su arquitectura separa estrictamente la lógica de simulación, las reglas del entorno y el entrenamiento (en Python con NumPy y FastAPI) de la presentación visual y sonora en el navegador (HTML5, CSS3, JavaScript ES Modules y Three.js \texttt{0.160.0} sin paso de compilación ni descarga de modelos externos). Asimismo, toda la analítica experimental, métricas por episodio, evaluaciones periódicas, ablaciones y \textit{replays} se almacenan fuera del juego en la carpeta \texttt{bitacora/}, garantizando reproducibilidad científica sin contaminar la inmersión del videojuego. El proyecto se encuentra publicado en GitHub (\url{https://github.com/YoshGreen/OFRENDA}) y desplegado en línea en Render (\url{https://ofrenda-r3sh.onrender.com/}).
+
+\section{Contexto Cultural y Narrativo}
+En la cosmovisión andina y particularmente en las minas del Cerro Rico de Potosí, \textbf{El Tío} (identificado sincréticamente con el \textit{Supay}) es el dueño absoluto de las vetas minerales y señor de las profundidades subterráneas. Según la leyenda, los mineros deben rendirle tributo mediante la \textit{ch'alla} ---ofrendas de hojas de coca, cigarrillos, alcohol y serpentinas--- en los altares ubicados dentro del socavón para solicitar protección y permiso para extraer plata y oro. Quien ingresa sin respeto o se deja cegar por la codicia corre el riesgo de perderse en la oscuridad o ser atrapado por el demonio de la mina.
+
+Traducir esta narrativa a un entorno de \textbf{Aprendizaje por Refuerzo} ofrece un problema sumamente rico en decisiones secuenciales bajo incertidumbre:
+\begin{enumerate}
+	\item \textbf{Dilema exploración vs. supervivencia:} las vetas de plata se encuentran en la zona media (filas $8$--$15$), mientras que las vetas de oro de mayor valor residen en la zona profunda (filas $16$--$23$), precisamente donde patrulla El Tío.
+	\item \textbf{Penalización física por codicia:} recolectar más mineral aumenta el peso transportado, lo cual incrementa el número de turnos de espera (enfriamiento $k \in \{1, 2, 3\}$) por cada casilla avanzada, además de elevar el radio de ruido que alerta a El Tío y el consumo de batería.
+	\item \textbf{Recompensa diferida:} la recompensa principal del botín se entrega únicamente cuando el minero logra cruzar la Bocamina con vida. Al picar una veta solo recibe una pista pequeña, evitando el comportamiento patológico (\textit{exploit}) de ``morir rico'' dentro del socavón.
+	\item \textbf{Gestión de recursos:} la batería de la linterna se agota turno a turno, obligando al agente a decidir si recarga en estaciones de carburo, apaga temporalmente su linterna para ocultarse o emprende la retirada hacia la salida.
+\end{enumerate}
+
+\section{Planteamiento del Problema}
+En muchos proyectos académicos de Aprendizaje por Refuerzo, los resultados se limitan a gráficas estáticas en cuadernos computacionales o a entornos de juguete en consola. El reto de \textbf{OFRENDA} consiste en unir ambos mundos sin comprometer ni el rigor matemático ni la experiencia de usuario:
+\begin{itemize}
+	\item \textbf{Problema algorítmico:} ¿cómo lograr que agentes tabulares puros ---sin redes neuronales profundas ni reglas heurísticas prefijadas del tipo \texttt{if tio\_cerca: huir}--- aprendan políticas coherentes de recolección, ofrenda y escape en un mapa de $24 \times 24$ con un adversario estocástico y enfriamiento por carga?
+	\item \textbf{Problema de ingeniería:} ¿cómo ejecutar un servidor autoritativo en tiempo real que soporte tanto partidas autónomas de IA como interacción humana (en el rol de minero o en el rol de El Tío) a 60 FPS en navegador, manteniendo total determinismo y trazabilidad experimental?
+\end{itemize}
+
+% ==============================================================================
+% CAPÍTULO 2: OBJETIVOS Y PRINCIPIOS DE DISEÑO
+% ==============================================================================
+\chapter{Objetivos y Principios de Diseño}
+
+\section{Objetivo General}
+Diseñar, implementar, evaluar y desplegar un videojuego 3D de terror en navegador donde una cuadrilla de mineros aprende de forma autónoma a explorar un socavón, extraer mineral, realizar ofrendas y escapar de El Tío mediante Aprendizaje por Refuerzo tabular puro (Q-Learning y SARSA), bajo una arquitectura cliente-servidor autoritativa y una bitácora experimental reproducible.
+
+\section{Objetivos Específicos}
+\begin{enumerate}
+	\item Modelar el socavón de $24 \times 24$ celdas como un entorno \textbf{Semi-MDP discreto multi-agente} (\texttt{MinaEnv}) con generación determinista por semilla y navegación de bajo nivel basada en búsqueda en anchura (BFS).
+	\item Implementar agentes tabulares puros en NumPy (\texttt{TabularRLAgent}) con \textit{parameter sharing} por cuadrilla, actualización con descuento semi-MDP $\gamma^k$ y decaimiento de exploración $\varepsilon$-voraz.
+	\item Desarrollar el comportamiento adversario de El Tío (\texttt{TioFSM}) mediante una Máquina de Estados Finitos probabilística con estados de patrullaje, alerta y persecución, además de detección por ruido, línea de visión y embestida.
+	\item Construir un backend autoritativo con FastAPI y WebSockets (\texttt{/ws/game}) que soporte múltiples modos de juego: observador, minero humano, Supay humano, duelo de cerebros y reproducción de expediciones (\textit{replay}).
+	\item Desarrollar un motor gráfico 3D procedural en Three.js (\texttt{0.160.0}) optimizado con \texttt{InstancedMesh}, iluminación dinámica, modelos articulados (\texttt{MineroRig} y \texttt{TioRig}) y audio híbrido (Web Audio API + pistas MP3).
+	\item Implementar un sistema de bitácora externa (\texttt{RunLogger}, herramientas CLI de experimentos y exportación) que permita demostrar estadísticamente y mediante gráficas la convergencia y reproducibilidad de los modelos.
+\end{enumerate}
+
+\section{Principios Arquitectónicos No Negociables}
+Durante todo el ciclo de desarrollo (Fases 0 a 9) se respetaron diez principios estrictos de diseño:
+\begin{enumerate}
+	\item \textbf{Lógica en Python, gráficos en JavaScript:} toda la simulación (turnos, colisiones, FSM de El Tío, recompensas) reside en \texttt{backend/}. El frontend únicamente renderiza, interpola y envía comandos de entrada.
+	\item \textbf{RL tabular puro:} uso exclusivo de tablas $Q$ en NumPy con Q-Learning y SARSA. Está prohibido emplear PyTorch, TensorFlow o reglas fijas de decisión para los mineros IA.
+	\item \textbf{Recompensa diferida:} el valor fuerte del botín se entrega únicamente al cruzar la Bocamina con vida.
+	\item \textbf{Dos métricas separadas:} \textit{Recompensa RL} (interna para aprendizaje) y \textit{Puntuación en Bs} (visible para el jugador).
+	\item \textbf{Entrenamiento offline y headless:} el entrenamiento se ejecuta exclusivamente por CLI (\texttt{python -m backend.train ...}). El juego en navegador no entrena ni muestra gráficas, mapas de calor ni valores $Q$.
+	\item \textbf{Bitácora obligatoria:} toda corrida de entrenamiento y sesión de desarrollo se registra en \texttt{bitacora/}.
+	\item \textbf{Determinismo:} dada una misma semilla (\texttt{seed}), tanto el entorno como el entrenamiento producen resultados idénticos.
+	\item \textbf{Calidad visual procedural:} sin descarga de modelos \texttt{.glb} ni texturas externas; toda la geometría y texturas se generan proceduralmente en Three.js.
+	\item \textbf{Fluidez de renderizado:} 60 FPS objetivo en calidad media mediante \texttt{InstancedMesh} y cero asignaciones innecesarias dentro del bucle de render.
+	\item \textbf{Idioma uniforme:} toda la interfaz visible, documentación y comentarios de dominio están redactados en español.
+\end{enumerate}
+
+% ==============================================================================
+% CAPÍTULO 3: LENGUAJES, STACK Y ESTRUCTURA DEL REPOSITORIO
+% ==============================================================================
+\chapter{Lenguajes de Programación, Stack Tecnológico y Estructura}
+
+\section{Lenguajes y Tecnologías Utilizadas}
+El proyecto integra tecnologías de cómputo numérico, desarrollo web asíncrono y gráficos 3D en tiempo real, evitando dependencias innecesarias o pasos de compilación complejos en el frontend.
+
+\begin{table}[H]
+	\centering
+	\caption{Lenguajes de programación, librerías y herramientas del proyecto.}
+	\begin{tabularx}{\textwidth}{@{}l l X@{}}
+		\toprule
+		\textbf{Capa} & \textbf{Tecnología / Lenguaje} & \textbf{Función Principal en el Proyecto} \\
+		\midrule
+		Lógica y RL & Python 3.11+ & Lenguaje principal del backend, entorno Semi-MDP, agentes tabulares, CLI de entrenamiento y herramientas. \\
+		Cálculo Numérico & NumPy & Almacenamiento y actualización de tablas $Q(s,a)$ de dimensión $5184 \times 7$ en \texttt{float64}. \\
+		Servidor Web & FastAPI y Uvicorn & Servidor ASGI para API REST (\texttt{/api/config}, \texttt{/api/map}, \texttt{/api/brains}) y archivos estáticos. \\
+		Tiempo Real & WebSockets (\texttt{/ws/game}) & Comunicación bidireccional de baja latencia entre el bucle de ticks del servidor y el cliente 3D. \\
+		Validación & Pydantic & Validación de esquemas de configuración y mensajes de control de sesión. \\
+		Pruebas & Pytest y Node.js & Suite automatizada de 87 pruebas en Python y verificación sintáctica (\texttt{node --check}) en JS. \\
+		Gráficos 3D & JavaScript (ES Modules) y Three.js \texttt{0.160.0} & Renderizado 3D procedural con \texttt{InstancedMesh}, iluminación dinámica, cámaras y \textit{rigs} articulados. \\
+		Interfaz y Audio & HTML5, CSS3, Web Audio API & Pantallas de menú, HUD diegético, síntesis de audio procedural y reproducción de pistas MP3. \\
+		Despliegue & Render & Alojamiento en la nube disponible en \url{https://ofrenda-r3sh.onrender.com/}. \\
+		\bottomrule
+	\end{tabularx}
+\end{table}
+
+\section{Estructura Modular del Repositorio}
+El código fuente se organiza bajo el principio de responsabilidad única por módulo, facilitando el trabajo colaborativo y la mantenibilidad:
+
+\begin{table}[H]
+	\centering
+	\caption{Organización de directorios y módulos principales del repositorio.}
+	\begin{tabularx}{\textwidth}{@{}l X@{}}
+		\toprule
+		\textbf{Ruta / Módulo} & \textbf{Descripción y Responsabilidad} \\
+		\midrule
+		\texttt{backend/config.py} & Fuente única de verdad: mapa base $24 \times 24$, códigos de celda, recompensas, tabla de carga, parámetros de El Tío, dificultades y \texttt{config\_hash}. \\
+		\texttt{backend/mapa.py} & Validación del mapa, generador de variantes por semilla y pre-cálculo de matrices de distancia mediante BFS. \\
+		\texttt{backend/mina\_env.py} & Entorno Semi-MDP discreto multi-agente (\texttt{MinaEnv}), codificación/decodificación de estados y resolución de macro-acciones. \\
+		\texttt{backend/tio\_fsm.py} & Máquina de Estados Finitos probabilística de El Tío (\texttt{PATRULLANDO}, \texttt{ALERTADO}, \texttt{PERSIGUIENDO}) y embestida. \\
+		\texttt{backend/rl\_agents.py} & Implementación de \texttt{TabularRLAgent} con Q-Learning, SARSA, política $\varepsilon$-voraz y guardado/carga de cerebros. \\
+		\texttt{backend/trainer.py} & Bucle de entrenamiento headless, evaluaciones periódicas (\textit{greedy} y $\varepsilon=0.1$) y guardado de checkpoints. \\
+		\texttt{backend/train.py} & Interfaz CLI (\texttt{argparse}) para lanzar entrenamientos reproducibles. \\
+		\texttt{backend/bitacora.py} & Clase \texttt{RunLogger}: genera manifiestos JSON, métricas por episodio CSV, resúmenes y especificaciones Vega-Lite. \\
+		\texttt{backend/game\_session.py} & Orquestador de partidas en tiempo real con \texttt{asyncio} para los modos A, B, C, D y Replay. \\
+		\texttt{backend/server.py} & Aplicación FastAPI que expone los endpoints REST, el WebSocket \texttt{/ws/game} y los archivos del frontend. \\
+		\texttt{backend/tests/} & Suite de pruebas unitarias y de integración (\texttt{test\_env}, \texttt{test\_encoding}, \texttt{test\_agents}, \texttt{test\_bitacora}, \texttt{test\_convergence}, \texttt{test\_server}). \\
+		\texttt{frontend/js/} & Módulos ES organizados en \texttt{screens/}, \texttt{world/}, \texttt{actors/}, \texttt{camera/}, \texttt{input/} y \texttt{audio/}. \\
+		\texttt{bitacora/} & Registro externo de corridas (\texttt{runs/}), experimentos (\texttt{experimentos/}), \texttt{replays/}, \texttt{DECISIONES.md} y \texttt{DIARIO\_DESARROLLO.md}. \\
+		\texttt{tools/} & Utilidades CLI: \texttt{diario.py}, \texttt{experimentos.py} y \texttt{exportar\_corrida.py}. \\
+		\bottomrule
+	\end{tabularx}
+\end{table}
+
+% ==============================================================================
+% CAPÍTULO 4: MODELADO MATEMÁTICO DEL ENTORNO SEMI-MDP
+% ==============================================================================
+\chapter{Modelado Matemático del Entorno Semi-MDP}
+
+\section{Topología del Socavón y Zonificación}
+El entorno \texttt{MinaEnv} opera sobre una cuadrícula discreta de $24 \times 24$ celdas ($576$ posiciones totales) definida en \texttt{backend/config.py}. Cada celda pertenece a uno de siete tipos enumerados en \texttt{Celda}:
+\begin{itemize}
+	\item \texttt{0 (PASILLO)}: celda transitable.
+	\item \texttt{1 (PARED)}: roca sólida infranqueable.
+	\item \texttt{2 (BOCAMINA)}: punto de entrada y salida segura en $(1, 1)$.
+	\item \texttt{3 (PLATA)}: veta de mineral de plata (peso $1$, valor $500\text{ Bs}$).
+	\item \texttt{4 (ORO)}: veta de mineral de oro (peso $2$, valor $1200\text{ Bs}$).
+	\item \texttt{5 (ALTAR)}: altar de El Tío para realizar ofrendas (\textit{ch'alla}), ubicados en $(9,5)$, $(11,11)$ y $(13,17)$.
+	\item \texttt{6 (CARBURO)}: estación de recarga de batería de uso único, ubicadas en $(3,11)$ y $(12,18)$.
+\end{itemize}
+
+El mapa se divide estratégicamente en tres zonas verticales:
+\begin{itemize}
+	\item \textbf{Zona Superior (filas $0$--$7$):} alberga la Bocamina y la primera estación de carburo. Es la zona más segura.
+	\item \textbf{Zona Media (filas $8$--$15$):} contiene los 3 altares de \textit{ch'alla}, al menos 6 vetas de plata y la segunda estación de carburo.
+	\item \textbf{Zona Profunda (filas $16$--$23$):} concentra las vetas de oro y es el punto de partida de El Tío en $(17, 10)$.
+\end{itemize}
+
+El generador por semilla en \texttt{mapa.py} permite permutar las posiciones de las vetas dentro de sus respectivas zonas manteniendo intactas las paredes, la Bocamina, los altares y las estaciones de carburo, garantizando la conectividad total mediante verificación BFS.
+
+\section{Espacio de Estados Egocéntrico ($|S| = 5.184$)}
+Para mantener el problema tratable mediante RL tabular puro y permitir que el conocimiento aprendido se generalice entre diferentes posiciones del mapa, cada minero observa un estado discreto egocéntrico compuesto por $8$ variables categóricas:
+
+\begin{table}[H]
+	\centering
+	\caption{Variables del espacio de estados egocéntrico ($|S| = 5.184$).}
+	\begin{tabularx}{\textwidth}{@{}c l c c X@{}}
+		\toprule
+		\textbf{\#} & \textbf{Variable} & \textbf{Card.} & \textbf{Valores} & \textbf{Definición} \\
+		\midrule
+		0 & \texttt{dist\_tio} & 4 & $0, 1, 2, 3$ & Distancia por camino real (BFS) al Tío: $0$ ($>8$), $1$ ($5$--$8$), $2$ ($2$--$4$), $3$ ($\le 1$). \\
+		1 & \texttt{tio\_lado} & 3 & $0, 1, 2$ & Posición relativa respecto a la salida con $\Delta = d_{\text{boc}}(\text{tío}) - d_{\text{boc}}(\text{yo})$: $0$ ($\Delta > 2$, Tío más adentro), $1$ ($|\Delta| \le 2$), $2$ ($\Delta < -2$, Tío entre el minero y la salida). \\
+		2 & \texttt{ofrenda\_activa} & 2 & $0, 1$ & Indica si la protección de \textit{ch'alla} está vigente ($\text{turnos\_ofrenda} > 0$). \\
+		3 & \texttt{nivel\_carga} & 4 & $0, 1, 2, 3$ & Nivel de peso transportado según la tabla de carga. \\
+		4 & \texttt{bateria} & 3 & $0, 1, 2$ & Nivel de batería: $0$ ($>60\%$), $1$ ($26\%$--$60\%$), $2$ ($\le 25\%$). \\
+		5 & \texttt{altar\_cerca} & 2 & $0, 1$ & $1$ si el minero está sobre un altar o en su 4-vecindad ortogonal. \\
+		6 & \texttt{dist\_bocamina} & 3 & $0, 1, 2$ & Distancia BFS a la Bocamina: $0$ ($\le 8$), $1$ ($9$--$16$), $2$ ($>16$). \\
+		7 & \texttt{botin\_disponible} & 3 & $0, 1, 2$ & Vetas intactas en el mapa: $0$ (nada), $1$ (solo plata), $2$ (hay oro). \\
+		\bottomrule
+	\end{tabularx}
+\end{table}
+
+La cardinalidad total del espacio de estados es el producto de las cardinalidades individuales:
+\[
+|S| = 4 \times 3 \times 2 \times 4 \times 3 \times 2 \times 3 \times 3 = 5.184
+\]
+La función \texttt{encode\_state()} aplica una codificación posicional de base mixta (\textit{mixed-radix}) para mapear la tupla de 8 variables a un índice entero único $s \in \{0, 1, \dots, 5183\}$:
+\[
+s = \sum_{i=0}^{7} v_i \prod_{j=i+1}^{7} C_j
+\]
+donde $v_i$ es el valor de la variable $i$ y $C_j$ su cardinalidad. Esta biyección es verificada en \texttt{test\_encoding.py} mediante pruebas de ida y vuelta con \texttt{decode\_state()}.
+
+\section{Espacio de Macro-Acciones ($|A| = 7$) y Navegación BFS}
+Un aspecto clave del diseño es la abstracción jerárquica de acciones: los mineros no eligen movimientos cardinales crudos (Norte, Sur, Este, Oeste), sino \textbf{7 macro-acciones estratégicas}:
+
+\begin{table}[H]
+	\centering
+	\caption{Espacio de macro-acciones del agente minero ($|A| = 7$).}
+	\begin{tabularx}{\textwidth}{@{}c l X@{}}
+		\toprule
+		\textbf{ID} & \textbf{Macro-Acción} & \textbf{Resolución en el Entorno} \\
+		\midrule
+		0 & \texttt{RUMBO\_PLATA} & Avanza un paso por el camino BFS más corto hacia la veta de plata disponible más cercana. \\
+		1 & \texttt{RUMBO\_ORO} & Avanza un paso por el camino BFS más corto hacia la veta de oro disponible más cercana. \\
+		2 & \texttt{RUMBO\_ALTAR} & Avanza un paso por el camino BFS más corto hacia el altar más cercano. \\
+		3 & \texttt{RUMBO\_BOCAMINA} & Avanza un paso por el camino BFS más corto hacia la Bocamina $(1,1)$. \\
+		4 & \texttt{OFRENDAR} & Realiza una ofrenda si está junto a un altar y no tiene ofrenda activa. \\
+		5 & \texttt{APAGAR\_LINTERNA} & Apaga la linterna por 1 turno: reduce la detección visual de El Tío y gasta la mitad de batería. \\
+		6 & \texttt{SOLTAR\_CARGA} & Suelta la última veta recogida para aligerar peso y recuperar velocidad. \\
+		\bottomrule
+	\end{tabularx}
+\end{table}
+
+El algoritmo de búsqueda en anchura (BFS) actúa únicamente como capacidad de navegación de bajo nivel (``saber caminar'' por el laberinto sin chocar contra paredes), ignorando la presencia de El Tío. De esta manera, la Tabla $Q$ se concentra exclusivamente en aprender las decisiones estratégicas de alto nivel: cuándo arriesgarse por oro, cuándo ofrendar, cuándo apagar la linterna o cuándo soltar carga y huir. Si una macro-acción no es válida (por ejemplo, intentar ofrendar lejos de un altar o ir por oro cuando ya no quedan vetas), se ejecuta un \textit{no-op} con penalización de $-4.0$.
+
+\section{Mecánicas de Carga, Enfriamiento Semi-MDP y Batería}
+Cada minero tiene una capacidad máxima de $\text{CAPACIDAD\_MAX} = 6$ unidades de peso ($\text{PESO\_PLATA} = 1$, $\text{PESO\_ORO} = 2$). Según su carga acumulada, el minero se ubica en un nivel de carga que determina su velocidad (turnos por casilla $k$), su radio de ruido y su consumo de batería por turno:
+
+\begin{table}[H]
+	\centering
+	\small
+	\caption{Tabla de penalización por carga (\texttt{CARGA\_TABLA} en \texttt{config.py}).}
+	\begin{tabularx}{\textwidth}{@{}l c c c X@{}}
+		\toprule
+		\textbf{Nivel} & \textbf{$k$} & \textbf{Ruido} & \textbf{Bat./Turno} & \textbf{Efecto Estratégico} \\
+		\midrule
+		0 (Vacío) & 1 & 3 celdas & $0.50\%$ & Iguala la velocidad base de El Tío. \\
+		1 (Ligero) & 1 & 3 celdas & $0.50\%$ & Mantiene agilidad máxima con carga baja. \\
+		2 (Medio) & 2 & 5 celdas & $0.75\%$ & Enfriamiento de 2 turnos; más ruidoso. \\
+		3 (Pesado) & 3 & 7 celdas & $1.00\%$ & Muy lento ($k=3$), alto ruido y mayor consumo. \\
+		\bottomrule
+	\end{tabularx}
+\end{table}
+
+Cuando un minero apaga la linterna, el consumo de batería se multiplica por $0.5$ (\texttt{BATERIA\_LINTERNA\_FACTOR}). Si la batería llega a $0\%$ antes de alcanzar la Bocamina, el minero muere en la oscuridad.
+
+\section{Función de Recompensa y Separación de Métricas}
+La función de recompensa $R(s, a, s')$ fue diseñada cuidadosamente para evitar el problema de ``morir rico'':
+
+\begin{table}[H]
+	\centering
+	\caption{Tabla de recompensas RL (\texttt{Recompensa} en \texttt{config.py}) frente a puntuación en Bs.}
+	\begin{tabularx}{\textwidth}{@{}l c X@{}}
+		\toprule
+		\textbf{Evento} & \textbf{Recompensa RL} & \textbf{Impacto en Puntuación (Bs) y Notas} \\
+		\midrule
+		Escapar con mineral & $+50 + 30\cdot\text{plata} + 70\cdot\text{oro}$ & Suma $500\text{ Bs}$ por plata, $1200\text{ Bs}$ por oro y $+500\text{ Bs}$ por supervivencia ($-2\text{ Bs}$ por turno). \\
+		Escapar vacío & $-35.0$ & Penaliza huir sin haber extraído mineral. \\
+		Picar plata / oro & $+4.0$ / $+8.0$ & Pista pequeña de exploración; el botín aún no está asegurado. \\
+		Recoger botín soltado & $0.0$ & Evita ciclos infinitos de soltar y recoger para farmear puntos. \\
+		Recargar carburo & $+5.0$ & Incentiva recargar cuando la batería es $\le 50\%$ (uso único). \\
+		Turno normal & $-1.0$ & Costo de paso para evitar deambulación innecesaria. \\
+		Apagar linterna & $-2.0$ & Costo táctico de sigilo. \\
+		Acción inválida & $-4.0$ & Penaliza elegir objetivos inexistentes o acciones ilegales. \\
+		Ofrendar (\textit{ch'alla}) & $-6.0$ & Costo de la ofrenda; otorga $15$ turnos de protección (Normal). \\
+		Soltar carga & $-25.0$ & Penaliza abandonar mineral salvo emergencia extrema. \\
+		Capturado / Sin batería & $-100.0$ & Penalización terminal severa; el jugador obtiene $0\text{ Bs}$. \\
+		Truncamiento (300 turnos) & $0.0$ & No es terminal; se realiza \textit{bootstrapping} con $\gamma \cdot V(s')$. \\
+		\bottomrule
+	\end{tabularx}
+\end{table}
+
+% ==============================================================================
+% CAPÍTULO 5: ALGORITMOS DE APRENDIZAJE POR REFUERZO
+% ==============================================================================
+\chapter{Algoritmos de Aprendizaje por Refuerzo Tabular}
+
+\section{Ecuaciones de Bellman y Descuento Semi-MDP}
+Dado que un minero con nivel de carga $2$ o $3$ tarda $k \in \{2, 3\}$ turnos en completar un desplazamiento mientras \texttt{move\_cooldown > 0}, el agente solo toma decisiones cuando \texttt{move\_cooldown == 0}. Durante los $k$ turnos intermedios, el entorno acumula todas las recompensas parciales en $R_{\text{acc}}$:
+\[
+R_{\text{acc}} = \sum_{t=0}^{k-1} r_{t+1}
+\]
+La transición registrada para el aprendizaje es la tupla extendida $(s, a, R_{\text{acc}}, s', k)$. En un Semi-MDP, el factor de descuento se aplica de forma exponencial respecto a la duración $k$ de la macro-acción:
+\[
+\gamma_{\text{efectivo}} = \gamma^k
+\]
+Con $\gamma = 0.95$: si $k=1$, $\gamma^1 = 0.95$; si $k=2$, $\gamma^2 = 0.9025$; si $k=3$, $\gamma^3 \approx 0.8574$. Esto modela matemáticamente el costo de oportunidad temporal de caminar lento por avaricia.
+
+\section{Q-Learning (\textit{Off-Policy}) vs. SARSA (\textit{On-Policy})}
+La clase \texttt{TabularRLAgent} en \texttt{backend/rl\_agents.py} mantiene una tabla $Q \in \mathbb{R}^{5184 \times 7}$ inicializada en ceros y soporta dos reglas de actualización por Diferencias Temporales (TD):
+
+\subsection{Q-Learning (Cuadrilla Audaz)}
+Q-Learning es un algoritmo \textit{off-policy} que estima el valor de la política óptima $\pi^*$ independientemente de la política exploratoria seguida durante el entrenamiento:
+\[
+\delta_{\text{QL}} = R_{\text{acc}} + \gamma^k \max_{a' \in A} Q(s', a') - Q(s, a)
+\]
+\[
+Q(s, a) \leftarrow Q(s, a) + \alpha \, \delta_{\text{QL}}
+\]
+Si el estado $s'$ es terminal (escape por la Bocamina, captura por El Tío o muerte por batería), el término de \textit{bootstrap} $\max_{a'} Q(s', a')$ se anula ($0$). Si el episodio alcanza el límite de $300$ turnos (truncamiento), sí se aplica \textit{bootstrap}.
+
+\subsection{SARSA (Cuadrilla Prudente)}
+SARSA (\textit{State-Action-Reward-State-Action}) es un algoritmo \textit{on-policy} que evalúa y mejora la misma política $\varepsilon$-voraz que está ejecutando, utilizando la acción real $a'$ seleccionada en el estado $s'$:
+\[
+\delta_{\text{SARSA}} = R_{\text{acc}} + \gamma^k Q(s', a') - Q(s, a)
+\]
+\[
+Q(s, a) \leftarrow Q(s, a) + \alpha \, \delta_{\text{SARSA}}
+\]
+En presencia de acciones exploratorias aleatorias cercanas a peligros (como El Tío), SARSA tiende a aprender políticas más conservadoras que Q-Learning, aunque requiere mayor número de actualizaciones o tasas $\alpha$ adecuadas cuando la recompensa es altamente diferida.
+
+\section{Política $\varepsilon$-Voraz, Decaimiento y Parameter Sharing}
+En cada estado $s$, el agente selecciona una acción aleatoria uniforme con probabilidad $\varepsilon$, y con probabilidad $1 - \varepsilon$ selecciona $\arg\max_a Q(s, a)$ rompiendo empates de forma aleatoria determinista mediante el generador \texttt{rng}.
+
+Para garantizar que $\varepsilon$ alcance su valor mínimo $\varepsilon_{\min} = 0.05$ exactamente al $60\%$ del entrenamiento ($f = 0.6$) sin importar si se entrenan $1.000$, $5.000$ o $10.000$ episodios, se aplica un decaimiento exponencial por episodio:
+\[
+\lambda = \left(\frac{\varepsilon_{\min}}{\varepsilon_0}\right)^{\frac{1}{f \cdot N_{\text{episodios}}}}, \qquad
+\varepsilon(e) = \max\left(\varepsilon_{\min}, \; \varepsilon_0 \cdot \lambda^e\right)
+\]
+
+Adicionalmente, todos los mineros pertenecientes a una misma cuadrilla (cerebro) comparten una única tabla $Q$ (\textit{parameter sharing}), multiplicando la experiencia recolectada por episodio en configuraciones multi-minero.
+
+\section{Diagrama del Ciclo de Aprendizaje Semi-MDP}
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[
+		node distance=1.4cm and 2.2cm,
+		box/.style={rectangle, draw=blue!60!black, fill=blue!5, rounded corners, thick, minimum width=3.4cm, minimum height=1.1cm, align=center, font=\small},
+		env/.style={rectangle, draw=teal!60!black, fill=teal!5, rounded corners, thick, minimum width=4.0cm, minimum height=1.3cm, align=center, font=\small},
+		arr/.style={-{Stealth[length=2.5mm]}, thick}
+	]
+		\node[box] (agent) {\textbf{TabularRLAgent}\\Tabla $Q(5184 \times 7)$\\Política $\varepsilon$-voraz};
+		\node[box, right=2.6cm of agent] (bfs) {\textbf{Navegación BFS}\\(\texttt{resolver\_macro})\\Comando bajo nivel};
+		\node[env, below=1.8cm of bfs] (env) {\textbf{MinaEnv (Semi-MDP)}\\Acumula $R_{\text{acc}}$ durante $k$ turnos\\(\texttt{move\_cooldown == 0})};
+		\node[box, left=2.6cm of env] (td) {\textbf{Actualización TD}\\$\delta = R_{\text{acc}} + \gamma^k V(s') - Q(s,a)$\\Q-Learning / SARSA};
+
+		\draw[arr] (agent) -- node[above, font=\footnotesize] {Macro-acción $a$} (bfs);
+		\draw[arr] (bfs) -- node[right, font=\footnotesize, align=left] {\texttt{MOVER}, \texttt{OFRENDAR},\\\texttt{LINTERNA}, \texttt{SOLTAR}} (env);
+		\draw[arr] (env) -- node[below, font=\footnotesize] {$(s, a, R_{\text{acc}}, s', k)$} (td);
+		\draw[arr] (td) -- node[left, font=\footnotesize, align=right] {Actualiza $Q(s,a)$\\y registra $|\delta|$} (agent);
+	\end{tikzpicture}
+	\caption{Ciclo de interacción Semi-MDP entre el agente tabular, el navegador BFS y \texttt{MinaEnv}.}
+\end{figure}
+
+% ==============================================================================
+% CAPÍTULO 6: ARQUITECTURA DEL SISTEMA Y DINÁMICA DE EL TÍO
+% ==============================================================================
+\chapter{Arquitectura del Sistema y Dinámica de El Tío}
+
+\section{Arquitectura Cliente-Servidor Autoritativa}
+El sistema opera bajo un modelo cliente-servidor donde Python tiene autoridad absoluta sobre el estado del mundo, evitando cualquier desincronización o trampa del lado del cliente.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[
+		node distance=1.0cm and 1.2cm,
+		mod/.style={rectangle, draw=gray!70!black, fill=gray!8, rounded corners, thick, minimum width=3.2cm, minimum height=1.0cm, align=center, font=\footnotesize},
+		core/.style={rectangle, draw=blue!60!black, fill=blue!6, rounded corners, thick, minimum width=3.5cm, minimum height=1.1cm, align=center, font=\footnotesize},
+		front/.style={rectangle, draw=orange!70!black, fill=orange!8, rounded corners, thick, minimum width=3.3cm, minimum height=1.0cm, align=center, font=\footnotesize},
+		arr/.style={-{Stealth[length=2.2mm]}, thick}
+	]
+		\node[core] (server) {\textbf{FastAPI (\texttt{server.py})}\\REST + WS \texttt{/ws/game}};
+		\node[core, below=1.1cm of server] (session) {\textbf{GameSession}\\Bucle \texttt{asyncio} por ticks};
+		\node[mod, below left=1.1cm and 0.4cm of session] (env) {\textbf{MinaEnv + TioFSM}\\Reglas, colisiones, FSM};
+		\node[mod, below right=1.1cm and 0.4cm of session] (brains) {\textbf{Cerebros (\texttt{models/})}\\Tablas \texttt{q\_table.npy}};
+		
+		\node[front, right=2.6cm of server] (net) {\textbf{Cliente (\texttt{net.js})}\\WebSocket + Buffer entrada};
+		\node[front, below=1.1cm of net] (three) {\textbf{Mundo 3D (Three.js)}\\Interpolación 60 FPS\\Cámaras + \textit{Rigs}};
+		\node[front, below=1.1cm of three] (audio) {\textbf{AudioProcedural}\\Web Audio + MP3};
+
+		\draw[arr, <->] (server) -- node[above, font=\scriptsize] {JSON / WS} (net);
+		\draw[arr, <->] (server) -- (session);
+		\draw[arr, <->] (session) -- (env);
+		\draw[arr] (brains) -- (session);
+		\draw[arr, <->] (net) -- (three);
+		\draw[arr] (three) -- (audio);
+	\end{tikzpicture}
+	\caption{Arquitectura cliente-servidor autoritativa entre el backend FastAPI y el cliente 3D Three.js.}
+\end{figure}
+
+\section{Orden Exacto de Resolución del Turno}
+En cada paso de simulación de \texttt{MinaEnv.step()}, el turno se resuelve de forma determinista en siete etapas secuenciales:
+\begin{enumerate}
+	\item \textbf{Observación y decisión:} los mineros con \texttt{move\_cooldown == 0} reciben su estado y eligen macro-acción (IA) o leen su comando del buffer de entrada (humano).
+	\item \textbf{Ejecución de comandos:} desplazamiento, recolección de plata/oro, activación de ofrenda, cambio de linterna o liberación de carga.
+	\item \textbf{Resolución de escapes:} cruzar la Bocamina con vida se evalúa \textit{antes} de mover a El Tío, garantizando que la entrada sea segura.
+	\item \textbf{Mantenimiento de recursos:} consumo de batería, recarga en estaciones de carburo, decremento de turnos de ofrenda y actualización de enfriamientos.
+	\item \textbf{Movimiento de El Tío:} actualización de \texttt{TioFSM} (o ejecución de comando humano en Modo C).
+	\item \textbf{Resolución de capturas:} un minero es capturado si comparte celda con El Tío, si intercambiaron posiciones al cruzarse o si El Tío atravesó su celda durante una embestida.
+	\item \textbf{Fin de turno:} evaluación de muertes por batería agotada, cálculo de recompensas acumuladas y verificación de truncamiento ($300$ turnos).
+\end{enumerate}
+
+\section{Máquina de Estados Finitos de El Tío (\texttt{TioFSM})}
+El comportamiento de El Tío está implementado en \texttt{backend/tio\_fsm.py} como una FSM probabilística determinista dada la semilla:
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[
+		node distance=2.2cm and 2.5cm,
+		st/.style={ellipse, draw=red!65!black, fill=red!6, thick, minimum width=3.2cm, minimum height=1.2cm, align=center, font=\small\bfseries},
+		arr/.style={-{Stealth[length=2.4mm]}, thick}
+	]
+		\node[st] (pat) {PATRULLANDO};
+		\node[st, right=3.2cm of pat] (ale) {ALERTADO};
+		\node[st, below=2.2cm of ale] (per) {PERSIGUIENDO};
+
+		\draw[arr] (pat) to[bend left=18] node[above, font=\scriptsize, align=center] {Ruido $\le$ radio efectivo\\(linterna apagada $\times 0.2$)} (ale);
+		\draw[arr] (ale) to[bend left=18] node[below, font=\scriptsize, align=center] {6 turnos sin rastro} (pat);
+		\draw[arr] (ale) to[bend left=18] node[right, font=\scriptsize, align=center] {Visión directa\\($d \le 4$ o $d \le 2$ ofrenda)} (per);
+		\draw[arr] (per) to[bend left=18] node[left, font=\scriptsize, align=center] {Pierde vista\\8 turnos} (pat);
+		\draw[arr] (pat) to[bend right=25] node[below left, font=\scriptsize, align=center] {Contacto visual\\directo} (per);
+		\draw[arr, loop above] (per) to node[above, font=\scriptsize] {Embestida ($d \le 3$, 2 casillas/turno)} (per);
+	\end{tikzpicture}
+	\caption{Máquina de Estados Finitos probabilística de El Tío (\texttt{TioFSM}).}
+\end{figure}
+
+El entorno soporta además tres niveles de dificultad (\textit{Fácil}, \textit{Normal} y \textit{Pesadilla}) definidos en \texttt{config.py}, los cuales ajustan la duración de la ofrenda, el enfriamiento de la embestida, el multiplicador de consumo de batería y el delta del radio de ruido.
+
+\section{Contrato REST y Protocolo WebSocket}
+El servidor expone tres rutas REST de consulta (\texttt{GET /api/config}, \texttt{GET /api/map?seed=} y \texttt{GET /api/brains}, sin exponer métricas de ML) y el canal WebSocket \texttt{/ws/game}. En cada frame, el servidor envía un paquete JSON con el turno actual, el estado de cada minero (posición, orientación, carga, batería, \texttt{visual\_ticks} para suavizar el movimiento lento por carga), el estado de El Tío, vetas restantes y eventos del turno (\texttt{picó}, \texttt{ofrendó}, \texttt{atrapado}, \texttt{escapó}, \texttt{embestida}, \texttt{rugido}).
+
+% ==============================================================================
+% CAPÍTULO 7: INTERFAZ 3D, PERSONAJES, AUDIO Y MODOS DE JUEGO
+% ==============================================================================
+\chapter{Interfaz 3D, Personajes, Audio y Modos de Juego}
+
+\section{Mundo 3D Procedural y Modelos Articulados}
+El frontend está construido íntegramente con JavaScript ES Modules y Three.js \texttt{0.160.0} sin paso de compilación:
+\begin{itemize}
+	\item \textbf{Geometría del socavón (\texttt{mina\_3d.js}):} las paredes, suelos y techos del laberinto de $24 \times 24$ se renderizan mediante \texttt{InstancedMesh}, reduciendo las llamadas de dibujo y garantizando 60 FPS en GPUs integradas.
+	\item \textbf{Iluminación y atmósfera (\texttt{iluminacion.js}, \texttt{particulas.js}):} luces dinámicas vinculadas a los cascos de los mineros, brillo cálido en los altares de \textit{ch'alla}, brasa del puro de El Tío, niebla exponencial y partículas flotantes de polvo mineral.
+	\item \textbf{Minero (\texttt{minero\_rig.js}):} \textit{rig} jerárquico articulado construido con \texttt{LatheGeometry}, \texttt{CapsuleGeometry} y \texttt{ExtrudeGeometry} biselada, mameluco azul marino, casco con linterna frontal, botas de goma húmeda y animaciones de caminata, picado y captura.
+	\item \textbf{El Tío / Supay (\texttt{tio\_rig.js}):} figura demoníaca alta y fibrosa con piel rojo vino mate, costillas marcadas, garras extendidas, cuernos gruesos anillados, ojos con esclerótica negra e iris amarillo-ámbar emisivo, puro encendido y siete serpentinas coloridas de \textit{ch'alla} colgando del cuello.
+	\item \textbf{Sistema de Audio (\texttt{audio\_procedural.js}):} combina síntesis procedural mediante Web Audio API con reproducción precargada de pistas MP3 de caverna (\texttt{caverna1.mp3} en bucle, \texttt{caverna2.mp3}--\texttt{caverna5.mp3} intercalados dinámicamente) y \texttt{jumpscare.mp3} exclusivo para el momento de captura.
+\end{itemize}
+
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.48\linewidth]{figuras/menu_juego.png}
+	\hfill
+	\includegraphics[width=0.48\linewidth]{figuras/modos_juego.png}
+	\caption{Menú principal de OFRENDA (izquierda) y pantalla de selección de modos de juego (derecha).}
+\end{figure}
+
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.48\linewidth]{figuras/personaje_minero.png}
+	\hfill
+	\includegraphics[width=0.48\linewidth]{figuras/personaje_supay.png}
+	\caption{Modelos procedurales articulados en Three.js: \texttt{MineroRig} (izquierda) y \texttt{TioRig} / Supay (derecha).}
+\end{figure}
+
+\section{Qué Podemos Hacer en el Juego: Modos y Controles}
+El usuario dispone de cinco modalidades interactivas para experimentar tanto con los agentes entrenados como con la jugabilidad en primera persona:
+
+\begin{table}[H]
+	\centering
+	\caption{Modos de juego disponibles y controles principales.}
+	\begin{tabularx}{\textwidth}{@{}l X@{}}
+		\toprule
+		\textbf{Modo} & \textbf{Descripción y Controles} \\
+		\midrule
+		\textbf{Modo A — Observar la Cuadrilla} & Observa de 1 a 3 mineros controlados por un cerebro RL. Cámaras libres (\texttt{0}: aérea, \texttt{1--3}: mineros, \texttt{T}: El Tío, \texttt{Tab}: ciclar, \texttt{C}: primera/tercera persona) y control de velocidad (\texttt{+}/\texttt{-}). \\
+		\textbf{Modo B — Entrar a la Mina} & El jugador controla al Minero 1 en primera persona (\texttt{WASD} moverse, \texttt{E} ofrendar en altar, \texttt{F} alternar linterna, \texttt{Q} soltar carga) cooperando con compañeros IA. \\
+		\textbf{Modo C — Ser El Tío} & El jugador encarna al Supay en primera persona (\texttt{WASD} moverse, \texttt{Shift} embestida, \texttt{R} rugido, \texttt{G} oscuridad) para cazar a la cuadrilla de mineros IA. \\
+		\textbf{Modo D — Duelo de Cerebros} & Enfrenta simultáneamente a dos cuadrillas (Cuadrilla A vs. Cuadrilla B, por ejemplo Q-Learning vs. SARSA) dentro del mismo socavón y bajo el mismo Tío. \\
+		\textbf{Replay de Expedición} & Reproduce partidas grabadas en \texttt{bitacora/replays/} con libertad total de cámaras y velocidad. \\
+		\bottomrule
+	\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.48\linewidth]{figuras/modo_observador.png}
+	\hfill
+	\includegraphics[width=0.48\linewidth]{figuras/observador_puntuacion.png}
+	\caption{Modo A (Observar la Cuadrilla) durante la exploración (izquierda) y pantalla de resultados en Bs (derecha).}
+\end{figure}
+
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.48\linewidth]{figuras/modo_supay.png}
+	\hfill
+	\includegraphics[width=0.48\linewidth]{figuras/replay_expedicion.png}
+	\caption{Modo C (Ser El Tío) en primera persona persiguiendo mineros (izquierda) y Replay de Expedición (derecha).}
+\end{figure}
+
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.48\linewidth]{figuras/Duelo cerebros.png}
+	\hfill
+	\includegraphics[width=0.48\linewidth]{figuras/Duelo puntuacion.png}
+	\caption{Modo D (Duelo de Cerebros) con dos cuadrillas compitiendo en tiempo real (izquierda) y marcador comparativo final (derecha).}
+\end{figure}
+
+% ==============================================================================
+% CAPÍTULO 8: BITÁCORA Y REPRODUCIBILIDAD
+% ==============================================================================
+\chapter{Sistema de Bitácora, Reproducibilidad y Evolución}
+
+\section{Pipeline de Reproducibilidad Experimental}
+Uno de los pilares del proyecto es que cada entrenamiento y experimento es completamente auditable y reproducible mediante la carpeta \texttt{bitacora/}, sin mezclar analítica dentro del juego.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}[
+		node distance=0.9cm and 1.3cm,
+		blk/.style={rectangle, draw=purple!60!black, fill=purple!5, rounded corners, thick, minimum width=3.1cm, minimum height=1.0cm, align=center, font=\footnotesize},
+		arr/.style={-{Stealth[length=2.2mm]}, thick}
+	]
+		\node[blk] (cli) {\textbf{CLI Entrenamiento}\\(\texttt{backend.train})\\Seed + Hiperparámetros};
+		\node[blk, right=1.3cm of cli] (log) {\textbf{RunLogger}\\(\texttt{bitacora.py})\\Hash de \texttt{config.py}};
+		\node[blk, right=1.3cm of log] (run) {\textbf{\texttt{bitacora/runs/}}\\ \texttt{run\_manifest.json}\\ \texttt{metrics\_episodes.csv}\\ \texttt{eval\_results.json}};
+		\node[blk, below=1.2cm of log] (exp) {\textbf{Lotes (\texttt{experimentos.py})}\\Comparativas y ablaciones\\(\texttt{bitacora/experimentos/})};
+		\node[blk, below=1.2cm of run] (zip) {\textbf{Exportación}\\(\texttt{exportar\_corrida.py})\\Paquete \texttt{.zip} portable};
+
+		\draw[arr] (cli) -- (log);
+		\draw[arr] (log) -- (run);
+		\draw[arr] (run) -- (exp);
+		\draw[arr] (run) -- (zip);
+	\end{tikzpicture}
+	\caption{Pipeline de registro y reproducibilidad experimental en \texttt{bitacora/}.}
+\end{figure}
+
+Cada corrida registrada en \texttt{bitacora/runs/<run\_id>/} incluye:
+\begin{itemize}
+	\item \texttt{run\_manifest.json}: algoritmo, hiperparámetros ($\alpha$, $\gamma$, $\varepsilon_0$, $\varepsilon_{\min}$), semilla (\texttt{seed}), versión de Python y \texttt{config\_hash} SHA-256 de \texttt{backend/config.py}.
+	\item \texttt{metrics\_episodes.csv}: 19 columnas registradas episodio por episodio (recompensa, error TD medio $|\delta|$, escapes, muertes por captura, muertes por batería, ofrendas, puntaje en Bs, duración en milisegundos).
+	\item \texttt{eval\_results.json}: evaluaciones periódicas cada $250$ episodios sobre $100$ episodios con semillas disjuntas en modo \textit{greedy} ($\varepsilon=0$) y exploración ($\varepsilon=0.1$).
+	\item \texttt{metrics\_summary.json} y \texttt{chart\_specs/}: resumen estadístico y especificaciones Vega-Lite v5 para análisis externo.
+\end{itemize}
+
+\section{Cronología de Desarrollo y Decisiones Clave}
+El proyecto se construyó de forma incremental en nueve fases documentadas en \texttt{bitacora/DIARIO\_DESARROLLO.md} y \texttt{bitacora/DECISIONES.md}:
+\begin{itemize}
+	\item \textbf{Fases 0 y 1:} estructura base, mapa $24 \times 24$ corregido con 6 vetas de plata en zona media, entorno \texttt{MinaEnv}, \texttt{TioFSM} y $34/34$ pruebas iniciales aprobadas.
+	\item \textbf{Fase 2:} agentes tabulares Q-Learning y SARSA, \textit{trainer} headless, \texttt{RunLogger}, calibración de pruebas de convergencia (\texttt{D-06}) y primeras corridas completas de 5.000 episodios.
+	\item \textbf{Fases 3 a 6:} servidor FastAPI/WebSocket, visor 2D de depuración (\texttt{/dev/debug\_2d.html}), mundo 3D en Three.js, cámaras, iluminación, partículas y audio procedural.
+	\item \textbf{Fases 7 a 9:} lotes comparativos en \texttt{tools/experimentos.py}, modos de juego A--D y Replay, rediseño orgánico de \texttt{MineroRig} y \texttt{TioRig} (Supay) con visor de personajes e integración de pistas MP3 de caverna.
+\end{itemize}
+
+% ==============================================================================
+% CAPÍTULO 9: MÉTRICAS, GRÁFICAS Y RESULTADOS EXPERIMENTALES
+% ==============================================================================
+\chapter{Métricas, Gráficas y Resultados Experimentales}
+
+\section{Resumen Cuantitativo de Corridas (5.000 Episodios)}
+A partir de los registros reales almacenados en \texttt{bitacora/runs/}, se analizan tres corridas representativas de 5.000 episodios ($\gamma = 0.95$, $\varepsilon: 1.0 \to 0.05$):
+\begin{enumerate}
+	\item \textbf{Q-Learning ($\alpha = 0.1$, \texttt{seed=42}):} \texttt{20261127T165545\_q\_learning\_g095\_a01\_s42} (duración: $6347.9\text{ s}$).
+	\item \textbf{SARSA ($\alpha = 0.1$, \texttt{seed=7}):} \texttt{20261127T184158\_sarsa\_g095\_a01\_s7} (duración: $9959.1\text{ s}$).
+	\item \textbf{SARSA ($\alpha = 0.2$, \texttt{seed=7}):} \texttt{20261128T183332\_sarsa\_g095\_a02\_s7} (duración: $9417.1\text{ s}$).
+\end{enumerate}
+
+\begin{table}[H]
+	\centering
+	\small
+	\caption{Métricas finales consolidadas en los últimos 500 episodios (datos reales de \texttt{bitacora/runs/}).}
+	\begin{tabularx}{\textwidth}{@{}X c c c c c@{}}
+		\toprule
+		\textbf{Corrida} & \textbf{Esc. (\%)} & \textbf{Recomp.} & \textbf{Bs Med.} & \textbf{$|\delta|$ Ini $\to$ Fin} & \textbf{Escapes} \\
+		\midrule
+		Q-Learning ($\alpha=0.1$) & \textbf{93.60\%} & \textbf{-66.70} & \textbf{385.92} & $2.740 \to 0.859$ & 3.453 / 5.000 \\
+		SARSA ($\alpha=0.1$) & 10.60\% & -247.49 & 48.71 & $3.725 \to 2.261$ & 1.469 / 5.000 \\
+		SARSA ($\alpha=0.2$) & 33.60\% & -136.37 & 378.39 & $6.625 \to 4.004$ & 1.017 / 5.000 \\
+		\bottomrule
+	\end{tabularx}
+\end{table}
+
+\section{Gráficas de Convergencia y Desempeño}
+Todas las gráficas siguientes se generan directamente desde los registros CSV reales extraídos de \texttt{bitacora/runs/} utilizando una media móvil de $200$ episodios.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}
+		\begin{axis}[
+			width=0.92\textwidth,
+			height=6.8cm,
+			xlabel={Episodio},
+			ylabel={Tasa de Escape (\%) — Media móvil 200},
+			xmin=0, xmax=5000,
+			ymin=0, ymax=100,
+			grid=both,
+			grid style={line width=.1pt, draw=gray!25},
+			legend pos=north west,
+			legend style={font=\footnotesize}
+		]
+			\addplot[blue!75!black, thick] table[x=ep, y=escape_ma, col sep=comma] {datos/q_a01.csv};
+			\addlegendentry{Q-Learning ($\alpha=0.1$)}
+			\addplot[red!75!black, thick, dashed] table[x=ep, y=escape_ma, col sep=comma] {datos/sarsa_a01.csv};
+			\addlegendentry{SARSA ($\alpha=0.1$)}
+			\addplot[teal!75!black, thick, dotted] table[x=ep, y=escape_ma, col sep=comma] {datos/sarsa_a02.csv};
+			\addlegendentry{SARSA ($\alpha=0.2$)}
+		\end{axis}
+	\end{tikzpicture}
+	\caption{Evolución de la tasa de escape (\%) durante 5.000 episodios: Q-Learning converge al 93.60\%, mientras que elevar $\alpha$ a $0.2$ mejora la recuperación de SARSA frente a $\alpha=0.1$.}
+\end{figure}
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}
+		\begin{axis}[
+			width=0.92\textwidth,
+			height=6.5cm,
+			xlabel={Episodio},
+			ylabel={Recompensa Media RL},
+			xmin=0, xmax=5000,
+			grid=both,
+			grid style={line width=.1pt, draw=gray!25},
+			legend pos=south east,
+			legend style={font=\footnotesize}
+		]
+			\addplot[blue!75!black, thick] table[x=ep, y=rew_ma, col sep=comma] {datos/q_a01.csv};
+			\addlegendentry{Q-Learning ($\alpha=0.1$)}
+			\addplot[red!75!black, thick, dashed] table[x=ep, y=rew_ma, col sep=comma] {datos/sarsa_a01.csv};
+			\addlegendentry{SARSA ($\alpha=0.1$)}
+			\addplot[teal!75!black, thick, dotted] table[x=ep, y=rew_ma, col sep=comma] {datos/sarsa_a02.csv};
+			\addlegendentry{SARSA ($\alpha=0.2$)}
+		\end{axis}
+	\end{tikzpicture}
+	\caption{Evolución de la recompensa media RL por episodio (media móvil de 200 episodios).}
+\end{figure}
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}
+		\begin{axis}[
+			width=0.92\textwidth,
+			height=6.3cm,
+			xlabel={Episodio},
+			ylabel={Error TD Medio $|\delta|$},
+			xmin=0, xmax=5000,
+			ymin=0,
+			grid=both,
+			grid style={line width=.1pt, draw=gray!25},
+			legend pos=north east,
+			legend style={font=\footnotesize}
+		]
+			\addplot[blue!75!black, thick] table[x=ep, y=td_ma, col sep=comma] {datos/q_a01.csv};
+			\addlegendentry{Q-Learning ($\alpha=0.1$)}
+			\addplot[red!75!black, thick, dashed] table[x=ep, y=td_ma, col sep=comma] {datos/sarsa_a01.csv};
+			\addlegendentry{SARSA ($\alpha=0.1$)}
+			\addplot[teal!75!black, thick, dotted] table[x=ep, y=td_ma, col sep=comma] {datos/sarsa_a02.csv};
+			\addlegendentry{SARSA ($\alpha=0.2$)}
+		\end{axis}
+	\end{tikzpicture}
+	\caption{Convergencia del error de Diferencia Temporal $|\delta|$: Q-Learning desciende de $2.740$ a $0.859$.}
+\end{figure}
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}
+		\begin{axis}[
+			width=0.92\textwidth,
+			height=6.3cm,
+			xlabel={Episodio},
+			ylabel={Puntuación Media (Bs)},
+			xmin=0, xmax=5000,
+			ymin=0,
+			grid=both,
+			grid style={line width=.1pt, draw=gray!25},
+			legend pos=north west,
+			legend style={font=\footnotesize}
+		]
+			\addplot[blue!75!black, thick] table[x=ep, y=bs_ma, col sep=comma] {datos/q_a01.csv};
+			\addlegendentry{Q-Learning ($\alpha=0.1$)}
+			\addplot[red!75!black, thick, dashed] table[x=ep, y=bs_ma, col sep=comma] {datos/sarsa_a01.csv};
+			\addlegendentry{SARSA ($\alpha=0.1$)}
+			\addplot[teal!75!black, thick, dotted] table[x=ep, y=bs_ma, col sep=comma] {datos/sarsa_a02.csv};
+			\addlegendentry{SARSA ($\alpha=0.2$)}
+		\end{axis}
+	\end{tikzpicture}
+	\caption{Evolución del puntaje visible en Bolivianos (Bs) rescatados al cruzar la Bocamina.}
+\end{figure}
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}
+		\begin{axis}[
+			width=0.92\textwidth,
+			height=5.5cm,
+			xlabel={Episodio},
+			ylabel={Tasa de Exploración $\varepsilon$},
+			xmin=0, xmax=5000,
+			ymin=0, ymax=1.05,
+			grid=both,
+			grid style={line width=.1pt, draw=gray!25}
+		]
+			\addplot[orange!80!black, thick] table[x=ep, y=epsilon, col sep=comma] {datos/q_a01.csv};
+			\draw[dashed, gray] (axis cs:3000,0) -- (axis cs:3000,1.05) node[pos=0.85, right, font=\footnotesize] {$60\%$ ($ep=3000$)};
+		\end{axis}
+	\end{tikzpicture}
+	\caption{Decaimiento exponencial de $\varepsilon$ desde $1.0$ hasta $\varepsilon_{\min} = 0.05$ exactamente al $60\%$ del entrenamiento.}
+\end{figure}
+
+\section{Evaluación Periódica (\textit{Greedy} vs. Exploración $\varepsilon=0.1$)}
+Cada $250$ episodios, \texttt{trainer.py} evalúa el cerebro durante $100$ episodios con semillas disjuntas. Como se observa en la gráfica siguiente, con $\varepsilon = 0.1$ Q-Learning alcanza hasta un $96\%$ de escape en evaluación (y $76\%$ en su mejor evaluación \textit{greedy} registrado en \texttt{metrics\_summary.json}), confirmando que una ligera exploración ayuda a evitar ciclos deterministas cuando El Tío bloquea un corredor.
+
+\begin{figure}[H]
+	\centering
+	\begin{tikzpicture}
+		\begin{axis}[
+			width=0.92\textwidth,
+			height=6.3cm,
+			xlabel={Episodio de Evaluación},
+			ylabel={Escape en Evaluación (\%)},
+			xmin=0, xmax=5000,
+			ymin=0, ymax=105,
+			grid=both,
+			grid style={line width=.1pt, draw=gray!25},
+			legend pos=north west,
+			legend style={font=\footnotesize}
+		]
+			\addplot[blue!75!black, thick, mark=o, mark size=1.5pt] table[x=episode, y=eps01_escape, col sep=comma] {datos/q_a01_eval.csv};
+			\addlegendentry{Q-Learning ($\varepsilon=0.1$)}
+			\addplot[blue!45!cyan, thick, dashed, mark=square, mark size=1.5pt] table[x=episode, y=greedy_escape, col sep=comma] {datos/q_a01_eval.csv};
+			\addlegendentry{Q-Learning (\textit{Greedy} $\varepsilon=0$)}
+			\addplot[red!75!black, thick, dotted, mark=triangle, mark size=1.5pt] table[x=episode, y=eps01_escape, col sep=comma] {datos/sarsa_a01_eval.csv};
+			\addlegendentry{SARSA $\alpha=0.1$ ($\varepsilon=0.1$)}
+			\addplot[teal!75!black, thick, mark=diamond, mark size=1.5pt] table[x=episode, y=eps01_escape, col sep=comma] {datos/sarsa_a02_eval.csv};
+			\addlegendentry{SARSA $\alpha=0.2$ ($\varepsilon=0.1$)}
+		\end{axis}
+	\end{tikzpicture}
+	\caption{Curvas de evaluación periódica cada 250 episodios sobre 100 partidas con semillas disjuntas.}
+\end{figure}
+
+\section{Lote Experimental \texttt{q\_vs\_sarsa} y Verificación de Software}
+En el lote comparativo \texttt{20261128T133929\_q\_vs\_sarsa} ejecutado mediante \texttt{tools/experimentos.py}, se compararon ambos algoritmos en igualdad de condiciones iniciales:
+
+\begin{table}[H]
+	\centering
+	\caption{Resultados del lote experimental \texttt{q\_vs\_sarsa} (\texttt{20261128T133929}).}
+	\begin{tabularx}{\textwidth}{@{}l c c c c c@{}}
+		\toprule
+		\textbf{Grupo} & \textbf{N} & \textbf{Escape} & \textbf{Bs Medio} & \textbf{Recompensa} & \textbf{Duración (s)} \\
+		\midrule
+		\texttt{q\_learning\_g095} & 1 & $43.33\% \pm 0.00\%$ & $476.4 \pm 0.0$ & $-199.63$ & $317.1$ \\
+		\texttt{sarsa\_g095} & 1 & $50.67\% \pm 0.00\%$ & $586.1 \pm 0.0$ & $-229.29$ & $382.4$ \\
+		\bottomrule
+	\end{tabularx}
+\end{table}
+
+Finalmente, la calidad técnica del software se respalda con la ejecución completa de la suite de pruebas automatizadas (\texttt{pytest -v}), obteniendo \textbf{87/87 pruebas aprobadas} en todas las capas del backend y validación sintáctica limpia de todos los módulos JavaScript con \texttt{node --check}.
+
+% ==============================================================================
+% CAPÍTULO 10: CONCLUSIONES Y TRABAJO FUTURO
+% ==============================================================================
+\chapter{Conclusiones y Trabajo Futuro}
+
+\section{Conclusiones}
+\begin{enumerate}
+	\item \textbf{Viabilidad del RL Tabular en Semi-MDP:} la combinación de un espacio de estados egocéntrico compacto ($5.184$ estados) con $7$ macro-acciones resueltas por BFS y descuento temporal $\gamma^k$ demuestra que el Aprendizaje por Refuerzo tabular puro puede resolver problemas complejos de riesgo, gestión de recursos y escape sin redes neuronales ni heurísticas rígidas.
+	\item \textbf{Q-Learning vs. SARSA bajo recompensa diferida:} en corridas de $5.000$ episodios con $\alpha = 0.1$, Q-Learning (\textit{off-policy}) alcanza una tasa de escape del $93.60\%$ y reduce sostenidamente su error TD, mientras que SARSA (\textit{on-policy}) sufre para propagar la recompensa terminal debido a las acciones exploratorias. Al incrementar $\alpha$ a $0.2$, SARSA mejora su tasa de escape final a $33.60\%$ y su puntaje promedio a $378.39\text{ Bs}$.
+	\item \textbf{Arquitectura autoritativa y reproducibilidad:} la separación entre Python/FastAPI y Three.js permite ofrecer un videojuego 3D fluido a 60 FPS en navegador (desplegado en Render) manteniendo una bitácora externa auditable y determinista.
+\end{enumerate}
+
+\section{Trabajo Futuro}
+\begin{itemize}
+	\item Evaluar \textit{reward shaping} basado en potencial ($\Phi(s) = -\beta \cdot d_{\text{boc}}$) para acelerar el aprendizaje de SARSA sin alterar la política óptima.
+	\item Ejecutar lotes experimentales multi-minero ($3$ mineros simultáneos) con múltiples semillas estadísticas ($N \ge 5$) mediante \texttt{tools/experimentos.py}.
+	\item Incorporar nuevas variantes de mapas generados por semilla en tiempo real dentro de los modos competitivos en línea.
+\end{itemize}
+
+% ==============================================================================
+% BIBLIOGRAFÍA
+% ==============================================================================
+\begin{thebibliography}{99}
+
+\bibitem{sutton2018}
+Sutton, R. S., \& Barto, A. G. (2018).
+\textit{Reinforcement Learning: An Introduction} (2nd ed.).
+MIT Press.
+
+\bibitem{watkins1992}
+Watkins, C. J. C. H., \& Dayan, P. (1992).
+Q-learning.
+\textit{Machine Learning}, 8(3--4), 279--292.
+
+\bibitem{rummery1994}
+Rummery, G. A., \& Niranjan, M. (1994).
+\textit{On-line Q-learning using connectionist systems} (Tech. Rep. CUED/F-INFENG/TR 166).
+Cambridge University Engineering Department.
+
+\bibitem{bradtke1995}
+Bradtke, S. J., \& Duff, M. O. (1995).
+Reinforcement learning methods for continuous-time Markov decision problems.
+\textit{Advances in Neural Information Processing Systems (NIPS)}, 7, 393--400.
+
+\bibitem{sutton1999options}
+Sutton, R. S., Precup, D., \& Singh, S. (1999).
+Between MDPs and semi-MDPs: A framework for temporal abstraction in reinforcement learning.
+\textit{Artificial Intelligence}, 112(1--2), 181--211.
+
+\bibitem{ng1999shaping}
+Ng, A. Y., Harada, D., \& Russell, S. (1999).
+Policy invariance under reward transformations: Theory and application to reward shaping.
+\textit{Proceedings of the Sixteenth International Conference on Machine Learning (ICML)}, 278--287.
+
+\bibitem{fastapi}
+Ramírez, S. (2024).
+\textit{FastAPI: Modern, fast (high-performance), web framework for building APIs with Python}.
+Disponible en: \url{https://fastapi.tiangolo.com/}
+
+\bibitem{threejs}
+Cabello, R. (mrdoob) et al. (2024).
+\textit{Three.js: JavaScript 3D Library (Release r160)}.
+Disponible en: \url{https://threejs.org/}
+
+\bibitem{numpy}
+Harris, C. R., Millman, K. J., van der Walt, S. J., et al. (2020).
+Array programming with NumPy.
+\textit{Nature}, 585(7825), 357--362.
+
+\bibitem{absolon_tio}
+Absi, P. (2005).
+\textit{Los ministros del diablo: El trabajo y sus representaciones en las minas de Potosí}.
+PIEB / IFEA / IRD, La Paz, Bolivia.
+
+\end{thebibliography}
+
+\end{document}

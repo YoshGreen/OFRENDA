@@ -36,12 +36,12 @@ import { celdaAPos } from '/js/world/mina_3d.js';
 
 const TAU = Math.PI * 2;
 
-// ── Proporciones ──────────────────────────────────────────────────────────
-const H_CADERAS = 1.42;
-const L_FEMUR = 0.55, L_TIBIA = 0.55, L_META = 0.34;
-const A_FEMUR = -0.60, A_TIBIA = 1.15, A_META = -0.90;   // pose base de pierna digitígrada
-const N_JIRONES = 12;
-const N_COLA = 6;
+// ── Proporciones (Supay alto, delgado y fibroso ~2.7 m en túneles) ──────────
+const H_CADERAS = 1.66;
+const L_FEMUR = 0.72, L_TIBIA = 0.72, L_META = 0.16;
+const A_FEMUR = -0.12, A_TIBIA = 0.24, A_META = -0.12;   // pierna larga levemente flexionada
+const N_JIRONES = 7;   // serpentinas de ch'alla colgando del cuello
+const N_COLA = 5;
 
 // ── Duraciones de estados visuales (s) ────────────────────────────────────
 const DUR_RUGIDO    = 1.8;
@@ -129,28 +129,25 @@ function _deformarCraneo(geo) {
     return geo;
 }
 
-/** Cuerno retorcido: tubo con radio decreciente y anillos transversales (estrías). */
+/** Cuerno curvo grueso con anillos transversales (estilo Supay de referencia). */
 function _geoCuerno(lado) {
-    const pts = [];
-    const N = 14;
-    for (let k = 0; k <= N; k++) {
-        const t = k / N;
-        const tw = Math.sin(t * TAU * 2.2) * (1 - 0.5 * t);
-        const tw2 = Math.cos(t * TAU * 2.2) * (1 - 0.6 * t);
-        pts.push(new THREE.Vector3(
-            lado * (0.16 + 0.50 * Math.sin(t * 1.7) + 0.045 * tw),
-            0.26 + 0.40 * Math.pow(t, 1.3) + 0.045 * tw2,
-            -0.02 - 0.50 * Math.sin(t * 2.2)
-        ));
-    }
+    const pts = [
+        new THREE.Vector3(lado * 0.13, 0.22,  0.04),
+        new THREE.Vector3(lado * 0.28, 0.42,  0.02),
+        new THREE.Vector3(lado * 0.48, 0.48, -0.06),
+        new THREE.Vector3(lado * 0.58, 0.32, -0.18),
+        new THREE.Vector3(lado * 0.52, 0.14, -0.10),
+        new THREE.Vector3(lado * 0.62, 0.20,  0.08),
+        new THREE.Vector3(lado * 0.74, 0.34,  0.18),
+    ];
     const curva = new THREE.CatmullRomCurve3(pts);
-    const TS = 56, RS = 8;
+    const TS = 56, RS = 10;
     const geo = new THREE.TubeGeometry(curva, TS, 1, RS, false);
     const p = geo.attributes.position;
     for (let i = 0; i <= TS; i++) {
         const t = i / TS;
         const c = curva.getPointAt(t);
-        const radio = (0.10 * Math.pow(1 - t, 0.85) + 0.012) * (1 + 0.15 * (0.5 + 0.5 * Math.sin(i * 1.4)));
+        const radio = (0.115 * Math.pow(1 - t * 0.85, 1.05) + 0.010) * (1 + 0.12 * Math.sin(i * 1.6));
         for (let j = 0; j <= RS; j++) {
             const idx = i * (RS + 1) + j;
             p.setXYZ(idx,
@@ -234,46 +231,43 @@ function _manchas(ctx, rnd, tam, n, rMin, rMax, colorFn) {
     }
 }
 
-/** Piel de carbón/roca volcánica agrietada: albedo + bump + emisiva (venas de brasa). */
+/** Piel rojo vino / carmesí fibrosa y venosa del Supay: albedo + bump + emisiva sutil. */
 function _texCarbon(semilla, tam = 512) {
     const rnd = _rng(semilla);
     const cA = _lienzo(tam), cB = _lienzo(tam), cE = _lienzo(tam);
     const a = cA.getContext('2d'), b = cB.getContext('2d'), e = cE.getContext('2d');
     const lineas = _grietas(rnd, tam);
 
-    // Albedo
-    a.fillStyle = '#1d1713';
+    // Albedo rojo vino oscuro con fibras musculares
+    a.fillStyle = '#4e1416';
     a.fillRect(0, 0, tam, tam);
-    _manchas(a, rnd, tam, 260, 8, 46, (r) => {
+    _manchas(a, rnd, tam, 220, 10, 48, (r) => {
         const v = r();
-        return v < 0.4 ? 'rgba(52,38,30,0.35)' : v < 0.8 ? 'rgba(8,6,5,0.45)' : 'rgba(86,66,52,0.16)';
+        return v < 0.45 ? 'rgba(32,6,8,0.42)' : v < 0.85 ? 'rgba(98,26,28,0.34)' : 'rgba(130,38,38,0.22)';
     });
-    for (let i = 0; i < (tam * tam) >> 5; i++) {
-        a.fillStyle = rnd() < 0.5 ? 'rgba(0,0,0,0.20)' : 'rgba(110,84,66,0.10)';
-        a.fillRect(rnd() * tam, rnd() * tam, 1 + rnd() * 2, 1 + rnd() * 2);
+    // Fibras musculares longitudinales
+    for (let i = 0; i < 160; i++) {
+        a.strokeStyle = rnd() < 0.5 ? 'rgba(26,5,6,0.35)' : 'rgba(120,34,34,0.22)';
+        a.lineWidth = 1 + rnd() * 2.2;
+        const x = rnd() * tam;
+        a.beginPath();
+        a.moveTo(x, 0);
+        a.bezierCurveTo(x + (rnd() - 0.5) * 30, tam * 0.33, x + (rnd() - 0.5) * 30, tam * 0.66, x + (rnd() - 0.5) * 18, tam);
+        a.stroke();
     }
-    _manchas(a, rnd, tam, 28, 14, 40, () => 'rgba(120,110,100,0.10)');   // ceniza
-    _trazar(a, lineas, { color: 'rgba(0,0,0,0.9)', ancho: 2.6 });
-    _trazar(a, lineas, { color: 'rgba(150,80,40,0.22)', ancho: 0.8 });
+    _trazar(a, lineas, { color: 'rgba(22,4,6,0.45)', ancho: 1.4 });
 
-    // Bump
+    // Bump de relieve muscular y venas
     b.fillStyle = 'rgb(128,128,128)';
     b.fillRect(0, 0, tam, tam);
-    _manchas(b, rnd, tam, 220, 6, 34, (r) => (r() < 0.5 ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.26)'));
-    for (let i = 0; i < (tam * tam) >> 5; i++) {
-        b.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.20)';
-        b.fillRect(rnd() * tam, rnd() * tam, 1 + rnd() * 2, 1 + rnd() * 2);
-    }
-    _trazar(b, lineas, { color: 'rgba(255,255,255,0.35)', ancho: 6 });
-    _trazar(b, lineas, { color: 'rgba(0,0,0,0.95)', ancho: 3.6 });
+    _manchas(b, rnd, tam, 180, 8, 32, (r) => (r() < 0.5 ? 'rgba(255,255,255,0.20)' : 'rgba(0,0,0,0.24)'));
+    _trazar(b, lineas, { color: 'rgba(255,255,255,0.25)', ancho: 3.5 });
+    _trazar(b, lineas, { color: 'rgba(0,0,0,0.55)', ancho: 1.8 });
 
-    // Emisiva: grietas incandescentes
-    e.fillStyle = '#000000';
+    // Emisiva sutil en venas profundas
+    e.fillStyle = '#080101';
     e.fillRect(0, 0, tam, tam);
-    _trazar(e, lineas, { color: 'rgba(120,30,5,0.45)', ancho: 1.6 }, false);
-    _trazar(e, lineas, { color: 'rgba(255,70,10,0.35)', ancho: 6 }, true);
-    _trazar(e, lineas, { color: 'rgba(255,110,30,0.80)', ancho: 3 }, true);
-    _trazar(e, lineas, { color: 'rgba(255,220,140,0.95)', ancho: 1.2 }, true);
+    _trazar(e, lineas, { color: 'rgba(110,16,8,0.32)', ancho: 2.2 }, true);
 
     const mapa = new THREE.CanvasTexture(cA);
     const bump = new THREE.CanvasTexture(cB);
@@ -285,6 +279,33 @@ function _texCarbon(semilla, tam = 512) {
     mapa.colorSpace = THREE.SRGBColorSpace;
     emi.colorSpace = THREE.SRGBColorSpace;
     return { mapa, bump, emi };
+}
+
+/** Textura radial de ojo demoníaco: fondo negro, iris amarillo brillante y pupila negra redonda. */
+function _texOjoSupay(tam = 128) {
+    const c = _lienzo(tam);
+    const ctx = c.getContext('2d');
+    const mid = tam / 2;
+    ctx.fillStyle = '#030202';
+    ctx.fillRect(0, 0, tam, tam);
+
+    const grad = ctx.createRadialGradient(mid, mid, tam * 0.08, mid, mid, tam * 0.48);
+    grad.addColorStop(0.00, '#020202');               // pupila negra redonda
+    grad.addColorStop(0.18, '#050402');
+    grad.addColorStop(0.28, '#e8c418');               // borde interior amarillo
+    grad.addColorStop(0.55, '#ffe82a');               // iris amarillo intenso
+    grad.addColorStop(0.78, '#c8920a');               // halo ámbar exterior
+    grad.addColorStop(0.94, 'rgba(20, 10, 0, 0.2)');
+    grad.addColorStop(1.00, '#030202');
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(mid, mid, tam * 0.48, 0, TAU);
+    ctx.fill();
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
 }
 
 /** Hueso agrietado y manchado. */
@@ -618,9 +639,10 @@ export class TioRig {
         const hueso  = _texHueso(77, 256);
         const cuerno = _texCuerno(21);
         const poncho = _texPoncho(404, 256);
+        const texOjo = _texOjoSupay(128);
         this._sprite = _texSprite();
         this._texs.push(piel.mapa, piel.bump, piel.emi, hueso.mapa, hueso.bump,
-            cuerno.mapa, cuerno.bump, poncho.mapa, poncho.bump, this._sprite);
+            cuerno.mapa, cuerno.bump, poncho.mapa, poncho.bump, texOjo, this._sprite);
 
         // ── Materiales ────────────────────────────────────────────────────
         const M = (params) => {
@@ -628,32 +650,36 @@ export class TioRig {
             this._mats.push(m);
             return m;
         };
-        this._mPiel    = M({ color: 0xffffff, map: piel.mapa, bumpMap: piel.bump, bumpScale: 3.0,
-                             emissive: 0xff5a1a, emissiveMap: piel.emi, emissiveIntensity: 0.8, roughness: 0.92 });
-        this._mHueso   = M({ color: 0xffffff, map: hueso.mapa, bumpMap: hueso.bump, bumpScale: 1.5, roughness: 0.55 });
-        this._mCuerno  = M({ color: 0xffffff, map: cuerno.mapa, bumpMap: cuerno.bump, bumpScale: 2.0, roughness: 0.45,
-                             emissive: 0x330500, emissiveIntensity: 0.6 });
-        this._mRoca    = M({ color: 0x8a8078, map: piel.mapa, bumpMap: piel.bump, bumpScale: 4.0, roughness: 0.95 });
+        this._mPiel    = M({ color: 0xffffff, map: piel.mapa, bumpMap: piel.bump, bumpScale: 2.8,
+                             emissive: 0x1a0303, emissiveMap: piel.emi, emissiveIntensity: 0.16, roughness: 0.72, metalness: 0.04 });
+        this._mPielOsc = M({ color: 0x2d090a, map: piel.mapa, roughness: 0.78, metalness: 0.04 });
+        this._mCabello = M({ color: 0x100d0f, roughness: 0.90, side: THREE.DoubleSide });
+        this._mHueso   = M({ color: 0x6b1d1e, map: piel.mapa, roughness: 0.68 }); // costillas marcadas bajo piel
+        this._mCuerno  = M({ color: 0x452d26, map: cuerno.mapa, bumpMap: cuerno.bump, bumpScale: 2.5, roughness: 0.68 });
+        this._mRoca    = M({ color: 0x3a0e10, roughness: 0.75 });
         this._mCapa    = M({ color: 0xffffff, map: poncho.mapa, bumpMap: poncho.bump, bumpScale: 0.6, alphaTest: 0.5,
                              side: THREE.DoubleSide, roughness: 0.97 });
-        this._mGarra   = M({ color: 0x15110f, roughness: 0.35 });
-        this._mOjo     = M({ color: 0x220000, emissive: 0xff2a00, emissiveIntensity: 3.0 });
-        this._mPupila  = M({ color: 0x000000, roughness: 0.5 });
-        this._mCuenca  = M({ color: 0x050302, roughness: 1.0 });
-        this._mBoca    = M({ color: 0x1a0505, emissive: 0x200404, emissiveIntensity: 0.5, roughness: 0.8 });
-        this._mDiente  = M({ color: 0xd8cfb8, roughness: 0.35 });
-        this._mBrasa   = M({ color: 0xff6a00, emissive: 0xff5500, emissiveIntensity: 2.5 });
+        this._mGarra   = M({ color: 0x160a0a, roughness: 0.35, metalness: 0.10 });
+        this._mOjo     = M({ color: 0xffffff, map: texOjo, emissive: 0xffffff, emissiveMap: texOjo, emissiveIntensity: 2.6, roughness: 0.20 });
+        this._mPupila  = M({ color: 0x040202, roughness: 0.12, metalness: 0.10 }); // esclerótica negra húmeda
+        this._mCuenca  = M({ color: 0x120303, roughness: 0.92 });
+        this._mBoca    = M({ color: 0x140303, roughness: 0.85 });
+        this._mDiente  = M({ color: 0xd8cfb8, roughness: 0.38 });
+        this._mBrasa   = M({ color: 0xff6a00, emissive: 0xff5500, emissiveIntensity: 2.2 });
         this._mCeniza  = M({ color: 0x3a3a3a, roughness: 0.9 });
-        this._mPuro    = M({ color: 0x4a3322, roughness: 0.85 });
+        this._mPuro    = M({ color: 0x73522f, roughness: 0.85 });
         this._mHoja    = M({ color: 0x2a3a1a, roughness: 0.8, side: THREE.DoubleSide });
+        this._mSerp    = [0xb0302c, 0xc9af38, 0x3d7da1, 0x3c7844].map(c =>
+            M({ color: c, roughness: 0.80, side: THREE.DoubleSide })
+        );
 
         // ── Construir jerarquía ───────────────────────────────────────────
         this._grupo = new THREE.Group();
         this._grupo.name = 'el_tio';
         this._modelo = new THREE.Group();
         this._modelo.rotation.y = Math.PI; // alinea +Z del modelo con -Z (cámara FP)
-        // Reducir tamaño del Supay (~2.25 m con cuernos) para que quepa holgado dentro de túneles redondeados
-        this._modelo.scale.setScalar(0.62);
+        // Escala ~0.68 para que el Supay esbelto (~2.65 m con cuernos) entre holgado en túneles
+        this._modelo.scale.setScalar(0.68);
         this._grupo.add(this._modelo);
 
         this._buildRig();
@@ -678,9 +704,9 @@ export class TioRig {
         this._caderas.position.y = H_CADERAS;
         this._modelo.add(this._caderas);
 
-        // Pelvis musculosa
+        // Pelvis estrecha y fibrosa
         const fP = new Fusor(this, this._caderas);
-        fP.add(new THREE.SphereGeometry(1, 22, 14), this._mPiel, [0, 0, -0.02], null, [0.50, 0.30, 0.36], [0.04, 3.0, 1]);
+        fP.add(new THREE.SphereGeometry(1, 18, 12), this._mPiel, [0, 0, 0], null, [0.27, 0.19, 0.20], [0.015, 3.5, 1]);
         fP.construir();
 
         this._buildPiernas();
@@ -691,45 +717,43 @@ export class TioRig {
     _buildPiernas() {
         this._piernas = {};
         for (const [key, lado] of [['I', -1], ['D', 1]]) {
-            // Muslo
+            // Muslo largo y delgado fibroso
             const muslo = new THREE.Group();
-            muslo.position.set(lado * 0.40, -0.08, -0.02);
+            muslo.position.set(lado * 0.21, -0.05, 0);
             this._caderas.add(muslo);
             const fM = new Fusor(this, muslo);
-            fM.add(new THREE.SphereGeometry(0.25, 14, 10), this._mPiel, [0, 0, 0], null, null, [0.025, 4, lado]);
-            fM.add(_limbo(0.24, 0.15, L_FEMUR, 0.06, 8, 16), this._mPiel, [0, 0, 0], null, null, [0.03, 5, lado]);
+            fM.add(new THREE.SphereGeometry(0.13, 12, 9), this._mPiel, [0, 0, 0], null, null, [0.012, 4, lado]);
+            fM.add(_limbo(0.13, 0.082, L_FEMUR, 0.025, 10, 14), this._mPiel, [0, 0, 0], null, null, [0.014, 5, lado]);
             fM.construir();
 
-            // Rodilla / tibia
+            // Rodilla huesuda / tibia larga y delgada
             const rodilla = new THREE.Group();
             rodilla.position.y = -L_FEMUR;
             muslo.add(rodilla);
             const fR = new Fusor(this, rodilla);
-            fR.add(new THREE.SphereGeometry(0.16, 12, 9), this._mPiel);
-            fR.add(new THREE.ConeGeometry(0.06, 0.24, 6), this._mHueso, [0, 0.02, 0.17], [Math.PI / 2 - 0.2, 0, 0]);   // espolón de rótula
-            fR.add(_limbo(0.15, 0.10, L_TIBIA, 0.0, 8, 14), this._mPiel, [0, 0, 0], null, null, [0.02, 5, lado + 3]);
+            fR.add(new THREE.SphereGeometry(0.088, 12, 9), this._mPiel, [0, 0, 0.01]);
+            fR.add(_limbo(0.082, 0.052, L_TIBIA, 0.015, 10, 14), this._mPiel, [0, 0, 0], null, null, [0.010, 5, lado + 3]);
             fR.construir();
 
-            // Corvejón / metatarso
+            // Tobillo delgado
             const corvejon = new THREE.Group();
             corvejon.position.y = -L_TIBIA;
             rodilla.add(corvejon);
             const fC = new Fusor(this, corvejon);
-            fC.add(new THREE.SphereGeometry(0.12, 12, 9), this._mPiel);
-            fC.add(new THREE.ConeGeometry(0.05, 0.26, 6), this._mHueso, [0, 0.04, -0.15], [-Math.PI / 2 - 0.4, 0, 0]); // espolón del corvejón
-            fC.add(_limbo(0.095, 0.075, L_META, 0.012, 6, 12), this._mPiel);
+            fC.add(new THREE.SphereGeometry(0.058, 10, 8), this._mPiel);
+            fC.add(_limbo(0.054, 0.048, L_META, 0.0, 6, 10), this._mPiel);
             fC.construir();
 
-            // Pezuña hendida
+            // Pie ancho demoníaco con 4 dedos largos y garras
             const pezuna = new THREE.Group();
             pezuna.position.y = -L_META;
             corvejon.add(pezuna);
             const fZ = new Fusor(this, pezuna);
-            fZ.add(new THREE.SphereGeometry(0.085, 10, 8), this._mPiel, [0, 0.0, 0.0]);
-            for (const d of [-1, 1]) {
-                fZ.add(new THREE.CylinderGeometry(0.060, 0.085, 0.15, 7), this._mGarra, [d * 0.060, -0.055, 0.085], null, [1, 1, 1.45]);
-                fZ.add(new THREE.ConeGeometry(0.035, 0.12, 5), this._mGarra, [d * 0.060, -0.06, 0.225], [Math.PI / 2 + 0.25, 0, 0]);
-                fZ.add(new THREE.ConeGeometry(0.028, 0.10, 5), this._mGarra, [d * 0.085, -0.02, -0.07], [-Math.PI / 2 - 0.5, 0, 0]); // espolón trasero
+            fZ.add(new THREE.SphereGeometry(1, 10, 8), this._mPiel, [0, -0.02, 0.08], null, [0.095, 0.045, 0.14]);
+            for (let d = 0; d < 4; d++) {
+                const dx = (d - 1.5) * 0.046;
+                fZ.add(new THREE.CapsuleGeometry(0.018, 0.14, 4, 6), this._mPiel, [dx, -0.03, 0.21], [Math.PI / 2 + 0.10, 0, 0]);
+                fZ.add(new THREE.ConeGeometry(0.018, 0.10, 5), this._mGarra, [dx, -0.042, 0.32], [Math.PI / 2 + 0.22, 0, 0]);
             }
             fZ.construir();
 
@@ -742,22 +766,19 @@ export class TioRig {
         this._columna.position.y = 0.08;
         this._caderas.add(this._columna);
 
-        // Abdomen hundido (se ven las costillas bajas) y vértebras lumbares
+        // Abdomen estrecho y demacrado
         const fA = new Fusor(this, this._columna);
-        const perfilAbd = [[0.30, 0.0], [0.27, 0.15], [0.26, 0.30], [0.32, 0.45], [0.38, 0.52]]
+        const perfilAbd = [[0.20, 0.0], [0.18, 0.16], [0.17, 0.30], [0.21, 0.44], [0.25, 0.52]]
             .map(([r, y]) => new THREE.Vector2(r, y));
-        fA.add(new THREE.LatheGeometry(perfilAbd, 24), this._mPiel, null, null, [1, 1, 0.72], [0.025, 4, 2]);
-        for (let i = 0; i < 4; i++) {
-            fA.add(new THREE.ConeGeometry(0.035, 0.12, 5), this._mHueso, [0, 0.06 + i * 0.12, -0.26 - i * 0.012], [-1.27, 0, 0]);
-        }
+        fA.add(new THREE.LatheGeometry(perfilAbd, 20), this._mPiel, null, null, [1, 1, 0.68], [0.015, 4, 2]);
         fA.construir();
 
         this._torso = new THREE.Group();
-        this._torso.position.set(0, 0.40, 0.10);
+        this._torso.position.set(0, 0.40, 0.04);
         this._columna.add(this._torso);
 
-        // ── Tórax ─────────────────────────────────────────────────────────
-        const PERFIL_TORAX = [[0.34, 0.0], [0.46, 0.18], [0.56, 0.42], [0.60, 0.68], [0.55, 0.90], [0.36, 1.04], [0.20, 1.10]];
+        // ── Tórax delgado y huesudo (costillas marcadas bajo piel) ────────
+        const PERFIL_TORAX = [[0.23, 0.0], [0.27, 0.20], [0.34, 0.48], [0.38, 0.72], [0.35, 0.90], [0.22, 1.02], [0.12, 1.08]];
         const rTorax = (y) => {
             const p = PERFIL_TORAX;
             if (y <= p[0][1]) return p[0][0];
@@ -769,66 +790,40 @@ export class TioRig {
             }
             return p[p.length - 1][0];
         };
-        const SZ = 0.70;
+        const SZ = 0.62;
         const fT = new Fusor(this, this._torso);
-        fT.add(new THREE.LatheGeometry(PERFIL_TORAX.map(([r, y]) => new THREE.Vector2(r, y)), 36), this._mPiel,
-            null, null, [1, 1, SZ], [0.03, 3.5, 5]);
+        fT.add(new THREE.LatheGeometry(PERFIL_TORAX.map(([r, y]) => new THREE.Vector2(r, y)), 28), this._mPiel,
+            null, null, [1, 1, SZ], [0.016, 4.0, 5]);
 
-        // Pectorales musculosos
-        for (const lado of [-1, 1]) {
-            fT.add(new THREE.SphereGeometry(1, 16, 12), this._mPiel,
-                [lado * 0.27, 0.74, rTorax(0.74) * SZ - 0.04], null, [0.27, 0.21, 0.17], [0.025, 5, lado]);
-        }
-
-        // Costillas visibles que sobresalen (7 pares) + esternón
-        for (let i = 0; i < 7; i++) {
-            const yi = 0.10 + i * 0.075;
+        // Costillas delgadas marcadas bajo la piel (6 pares) + esternón
+        for (let i = 0; i < 6; i++) {
+            const yi = 0.18 + i * 0.072;
             for (const lado of [-1, 1]) {
                 const pts = [];
-                for (let s = 0; s <= 6; s++) {
-                    const phi = 0.30 + (1.55 - 0.30) * (s / 6);
-                    const y = yi - 0.08 * (1 - s / 6);
-                    const r = rTorax(y) + 0.018;
+                for (let s = 0; s <= 5; s++) {
+                    const phi = 0.28 + (1.45 - 0.28) * (s / 5);
+                    const y = yi - 0.055 * (1 - s / 5);
+                    const r = rTorax(y) + 0.008;
                     pts.push(new THREE.Vector3(lado * r * Math.sin(phi), y, r * Math.cos(phi) * SZ));
                 }
-                fT.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.022, 5, false), this._mHueso);
+                fT.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.014, 5, false), this._mHueso);
             }
         }
-        fT.add(new THREE.CapsuleGeometry(0.035, 0.38, 3, 6), this._mHueso, [0, 0.36, rTorax(0.36) * SZ + 0.022]);
+        fT.add(new THREE.CapsuleGeometry(0.020, 0.34, 3, 6), this._mHueso, [0, 0.42, rTorax(0.42) * SZ + 0.012]);
 
-        // Clavículas marcadas
+        // Clavículas finas marcadas
         for (const lado of [-1, 1]) {
             const pts = [
-                new THREE.Vector3(lado * 0.04, 1.00, 0.30),
-                new THREE.Vector3(lado * 0.25, 1.015, 0.27),
-                new THREE.Vector3(lado * 0.46, 0.965, 0.15),
-                new THREE.Vector3(lado * 0.62, 0.92, 0.0),
+                new THREE.Vector3(lado * 0.03, 0.94, 0.18),
+                new THREE.Vector3(lado * 0.18, 0.96, 0.15),
+                new THREE.Vector3(lado * 0.34, 0.92, 0.07),
+                new THREE.Vector3(lado * 0.44, 0.88, 0.0),
             ];
-            fT.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.032, 6, false), this._mHueso);
+            fT.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.020, 6, false), this._mHueso);
         }
 
-        // Espina dorsal con vértebras/púas óseas
-        for (let i = 0; i < 13; i++) {
-            const y = 0.08 + i * 0.078;
-            const alto = 0.14 + 0.012 * i + (i > 9 ? 0.05 : 0);
-            const z = -(rTorax(y) * SZ) - 0.02 - alto * 0.45;
-            fT.add(new THREE.ConeGeometry(0.045 + 0.002 * i, alto, 6), this._mHueso, [0, y, z], [-1.27, 0, 0]);
-        }
-
-        // Cuello grueso inclinado hacia adelante
-        fT.add(new THREE.CylinderGeometry(0.17, 0.24, 0.46, 12), this._mPiel, [0, 0.98, 0.20], [1.1, 0, 0], null, [0.02, 5, 9]);
-
-        // Poncho ritual (yugo sobre los hombros, el frente queda abierto para ver el torso)
-        const perfilPoncho = [[0.80, -0.36], [0.76, -0.22], [0.62, -0.08], [0.40, 0.0], [0.26, 0.05], [0.22, 0.10]]
-            .map(([r, y]) => new THREE.Vector2(r, y));
-        fT.add(new THREE.LatheGeometry(perfilPoncho, 28, 0.9, TAU - 1.8), this._mCapa, [0, 0.98, -0.02], null, [1, 1, 0.8]);
-
-        // Collar de hojas de coca
-        for (let i = 0; i < 12; i++) {
-            const a = (i / 12) * TAU;
-            fT.add(new THREE.SphereGeometry(1, 6, 4), this._mHoja,
-                [Math.sin(a) * 0.23, 0.90 - 0.04 * Math.cos(a), 0.26 + Math.cos(a) * 0.20], [0.7, a, 0.3], [0.05, 0.012, 0.09]);
-        }
+        // Cuello delgado y tenso
+        fT.add(new THREE.CylinderGeometry(0.095, 0.125, 0.32, 12), this._mPiel, [0, 1.02, 0.08], [0.22, 0, 0], null, [0.010, 5, 9]);
         fT.construir();
 
         this._buildBrazos();
@@ -840,52 +835,41 @@ export class TioRig {
         this._brazos = {};
         for (const [key, lado] of [['I', -1], ['D', 1]]) {
             const hombro = new THREE.Group();
-            hombro.position.set(lado * 0.64, 0.80, 0.0);
+            hombro.position.set(lado * 0.44, 0.86, 0.0);
             this._torso.add(hombro);
 
-            // Deltoides + hombrera de roca/hueso con púas
+            // Hombro huesudo + brazo superior largo con relieve fibroso
             const fH = new Fusor(this, hombro);
-            fH.add(new THREE.SphereGeometry(0.22, 14, 10), this._mPiel, [0, 0, 0], null, null, [0.02, 5, lado]);
-            fH.add(new THREE.IcosahedronGeometry(0.30, 1), this._mRoca, [lado * 0.05, 0.17, 0], [0.3, 0.5, 0.2],
-                [1.25, 0.72, 1.05], [0.07, 4, lado * 3]);
-            for (let i = 0; i < 4; i++) {
-                const a = (i - 1.5) * 0.55;
-                fH.add(new THREE.ConeGeometry(0.045, 0.22, 5), this._mHueso,
-                    [lado * (0.12 + 0.05 * i), 0.34 - 0.03 * i, (i - 1.5) * 0.12], [a * 0.4, 0, -lado * (0.5 + 0.15 * i)]);
-            }
-            // Brazo superior musculoso
-            fH.add(_limbo(0.16, 0.11, 0.85, 0.04, 10, 16), this._mPiel, [0, 0, 0], null, null, [0.03, 4, lado + 7]);
+            fH.add(new THREE.SphereGeometry(0.11, 12, 9), this._mPiel, [0, 0, 0], null, [1.1, 0.95, 0.95], [0.015, 5, lado]);
+            fH.add(_limbo(0.090, 0.062, 0.96, 0.026, 12, 14), this._mPiel, [0, 0, 0], null, null, [0.018, 4.5, lado + 7]);
             fH.construir();
 
-            // Codo + antebrazo huesudo
+            // Codo + antebrazo largo fibroso
             const codo = new THREE.Group();
-            codo.position.y = -0.85;
+            codo.position.y = -0.96;
             hombro.add(codo);
             const fC = new Fusor(this, codo);
-            fC.add(new THREE.SphereGeometry(0.115, 12, 9), this._mPiel);
-            fC.add(new THREE.ConeGeometry(0.075, 0.34, 6), this._mHueso, [0, 0.0, -0.17], [-Math.PI / 2 - 0.2, 0, 0]); // espolón del codo
-            fC.add(_limbo(0.10, 0.062, 1.0, -0.01, 10, 12), this._mPiel);
-            for (const dz of [-1, 1]) {   // cúbito y radio salientes
-                fC.add(new THREE.CapsuleGeometry(0.022, 0.82, 3, 6), this._mHueso, [dz * 0.058, -0.52, dz * 0.03]);
-            }
-            for (let i = 0; i < 3; i++) { // púas en el borde del antebrazo
-                fC.add(new THREE.ConeGeometry(0.03, 0.16 - i * 0.03, 5), this._mHueso,
-                    [lado * 0.07, -0.30 - i * 0.22, -0.04], [0, 0, -lado * 1.1]);
-            }
+            fC.add(new THREE.SphereGeometry(0.068, 10, 8), this._mPiel);
+            fC.add(_limbo(0.068, 0.042, 1.04, 0.020, 12, 12), this._mPiel, [0, 0, 0], null, null, [0.014, 5, lado]);
             fC.construir();
 
-            // Mano con garras afiladas
+            // Mano grande y huesuda con garras abiertas amenazantes
             const mano = new THREE.Group();
-            mano.position.y = -1.0;
+            mano.position.y = -1.04;
+            mano.rotation.y = lado * -0.55; // palmas orientadas hacia adelante/adentro
             codo.add(mano);
             const fN = new Fusor(this, mano);
-            fN.add(new THREE.SphereGeometry(1, 12, 10), this._mPiel, [0, -0.11, 0], null, [0.12, 0.16, 0.07], [0.012, 6, lado]);
-            fN.add(new THREE.ConeGeometry(0.035, 0.30, 6), this._mGarra, [-lado * 0.10, -0.22, 0.07], [Math.PI - 0.5, 0, lado * 0.4]); // pulgar
+            fN.add(new THREE.SphereGeometry(1, 12, 9), this._mPiel, [0, -0.11, 0], null, [0.095, 0.14, 0.048], [0.012, 6, lado]);
+            // Pulgar abierto hacia adentro
+            fN.add(new THREE.CapsuleGeometry(0.018, 0.18, 4, 6), this._mPiel, [-lado * 0.095, -0.15, 0.045], [0.35, 0, lado * 0.72]);
+            fN.add(new THREE.ConeGeometry(0.018, 0.14, 5), this._mGarra, [-lado * 0.16, -0.25, 0.095], [Math.PI - 0.5, 0, lado * 0.5]);
+            // Cuatro dedos largos separados y curvados en garra
             for (let d = 0; d < 4; d++) {
-                const x = (d - 1.5) * 0.058;
-                const l = d === 1 || d === 2 ? 1.0 : 0.85;
-                fN.add(new THREE.CapsuleGeometry(0.026, 0.12 * l, 3, 6), this._mPiel, [x, -0.28, 0.03], [-0.35, 0, 0]);
-                fN.add(new THREE.ConeGeometry(0.026, 0.22 * l, 6), this._mGarra, [x, -0.40 * l - 0.03, 0.10], [Math.PI - 0.7, 0, 0]);
+                const x = (d - 1.5) * 0.048;
+                const spreadZ = (d - 1.5) * -0.14;
+                const l = d === 1 || d === 2 ? 1.05 : 0.88;
+                fN.add(new THREE.CapsuleGeometry(0.017, 0.20 * l, 4, 6), this._mPiel, [x, -0.27, 0.03], [-0.42, 0, spreadZ]);
+                fN.add(new THREE.ConeGeometry(0.017, 0.17 * l, 5), this._mGarra, [x * 1.15, -0.40 * l - 0.02, 0.11], [Math.PI - 0.85, 0, spreadZ]);
             }
             fN.construir();
 
@@ -895,101 +879,136 @@ export class TioRig {
 
     _buildCabeza() {
         this._cabeza = new THREE.Group();
-        this._cabeza.position.set(0, 1.0, 0.38);
+        this._cabeza.position.set(0, 1.18, 0.14);
         this._torso.add(this._cabeza);
 
         const rnd = _rng(909);
         const H = new Fusor(this, this._cabeza);
 
-        // Cráneo alargado + hocico
-        H.add(_deformarCraneo(new THREE.SphereGeometry(1, 32, 24)), this._mPiel);
-        H.add(new THREE.SphereGeometry(1, 20, 14), this._mPiel, [0, -0.14, 0.32], null, [0.15, 0.12, 0.26], [0.012, 8, 4]);
-        H.add(new THREE.SphereGeometry(0.075, 12, 9), this._mPiel, [0, -0.075, 0.57], null, [1.2, 0.85, 1]);   // punta de la nariz
+        // Cráneo humanoide demacrado con pómulos y arcos marcados
+        H.add(_deformarCraneo(new THREE.SphereGeometry(1, 32, 24)), this._mPiel, [0, 0.02, 0], null, [0.78, 0.94, 0.80]);
+        // Puente nasal, punta y aletas nasales esculpidas
+        H.add(new THREE.CapsuleGeometry(0.017, 0.068, 4, 8), this._mPiel, [0, 0.005, 0.235], [-0.30, 0, 0]);
+        H.add(new THREE.SphereGeometry(0.022, 8, 6), this._mPiel, [0, -0.032, 0.260], null, [1.0, 0.85, 1.1]);
         for (const lado of [-1, 1]) {
-            H.add(new THREE.SphereGeometry(1, 6, 5), this._mCuenca, [lado * 0.035, -0.085, 0.635], [0, 0, lado * 0.5], [0.014, 0.03, 0.012]); // fosas nasales
+            H.add(new THREE.SphereGeometry(0.016, 8, 6), this._mPiel, [lado * 0.018, -0.042, 0.245]);
+            // Cuencas profundas oscuras y ceño fruncido en V
+            H.add(new THREE.SphereGeometry(1, 12, 9), this._mCuenca, [lado * 0.072, 0.055, 0.192], null, [0.052, 0.044, 0.045]);
+            H.add(new THREE.CapsuleGeometry(0.020, 0.095, 4, 8), this._mPiel,
+                [lado * 0.074, 0.105, 0.215], [0, 0.22 * lado, Math.PI / 2 - lado * 0.34]);
+            // Pómulos marcados
+            H.add(new THREE.SphereGeometry(1, 10, 8), this._mPiel,
+                [lado * 0.105, -0.015, 0.175], null, [0.052, 0.036, 0.055]);
+            // Orejas puntiagudas asomando entre el pelo
+            H.add(new THREE.ConeGeometry(0.038, 0.14, 5), this._mPiel,
+                [lado * 0.19, 0.04, -0.02], [0.15, 0, lado * -1.15]);
         }
 
-        // Cuencas oscuras, arcos superciliares, pómulos y orejas
+        // Cabello negro con raya al medio en V y mechones curvos orgánicos cayendo por los lados
         for (const lado of [-1, 1]) {
-            H.add(new THREE.SphereGeometry(1, 12, 9), this._mCuenca, [lado * 0.12, 0.08, 0.205], null, [0.078, 0.07, 0.065]);
-            H.add(new THREE.CapsuleGeometry(0.036, 0.17, 3, 7), this._mHueso, [lado * 0.14, 0.175, 0.255], [0, 0.25 * lado, Math.PI / 2 + lado * 0.45]);
-            const pts = [
-                new THREE.Vector3(lado * 0.15, -0.04, 0.31),
-                new THREE.Vector3(lado * 0.21, 0.0, 0.17),
-                new THREE.Vector3(lado * 0.255, 0.03, 0.0),
-            ];
-            H.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.025, 5, false), this._mHueso);          // arco cigomático
-            H.add(new THREE.ConeGeometry(0.085, 0.36, 5), this._mPiel, [lado * 0.27, 0.12, -0.08], [0.2, 0, lado * -1.25]); // orejas puntiagudas
-            H.add(new THREE.ConeGeometry(0.045, 0.20, 5), this._mHueso, [lado * 0.19, -0.24, 0.10], [0, 0, lado * -1.9]);  // púas de la mandíbula
+            const curvaFleco = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(lado * 0.01,  0.24,  0.14),
+                new THREE.Vector3(lado * 0.10,  0.18,  0.16),
+                new THREE.Vector3(lado * 0.16,  0.04,  0.13),
+                new THREE.Vector3(lado * 0.18, -0.16,  0.08),
+                new THREE.Vector3(lado * 0.16, -0.34,  0.02),
+            ]);
+            const fleco = new THREE.TubeGeometry(curvaFleco, 16, 0.032, 6, false);
+            fleco.scale(0.85, 1.0, 1.35);
+            H.add(fleco, this._mCabello);
+
+            for (let m = 0; m < 4; m++) {
+                const zOff = 0.07 - m * 0.065;
+                const curvaMechon = new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(lado * (0.04 + m * 0.025), 0.26, zOff + 0.04),
+                    new THREE.Vector3(lado * (0.16 - m * 0.01),  0.14, zOff),
+                    new THREE.Vector3(lado * (0.20 - m * 0.01), -0.06, zOff - 0.02),
+                    new THREE.Vector3(lado * (0.19 - m * 0.01), -0.28 - m * 0.04, zOff - 0.05),
+                ]);
+                const gMechon = new THREE.TubeGeometry(curvaMechon, 14, 0.036 - m * 0.003, 6, false);
+                H.add(gMechon, this._mCabello);
+            }
+        }
+        // Casquete de cabello superior y mechones traseros curvos
+        H.add(new THREE.SphereGeometry(0.198, 16, 12, 0, TAU, 0, Math.PI * 0.52), this._mCabello,
+            [0, 0.09, -0.03], [-0.32, 0, 0], [0.92, 1.02, 1.04]);
+        for (let b = -2; b <= 2; b++) {
+            const curvaAtras = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(b * 0.055,  0.20, -0.14),
+                new THREE.Vector3(b * 0.068,  0.00, -0.21),
+                new THREE.Vector3(b * 0.080, -0.24, -0.23),
+                new THREE.Vector3(b * 0.085, -0.44, -0.20),
+            ]);
+            H.add(new THREE.TubeGeometry(curvaAtras, 12, 0.038, 6, false), this._mCabello);
         }
 
-        // Dientes superiores irregulares + colmillos
+        // Labio superior / comisuras + dientes superiores y colmillos
+        H.add(new THREE.TorusGeometry(0.085, 0.018, 6, 12, Math.PI), this._mPiel, [0, -0.115, 0.19], [0.3, 0, 0]);
         this._dientes(H, [
-            [-0.13, -0.235, 0.10], [-0.14, -0.24, 0.30], [-0.10, -0.245, 0.50], [0, -0.25, 0.56],
-            [0.10, -0.245, 0.50], [0.14, -0.24, 0.30], [0.13, -0.235, 0.10],
-        ], 15, 1, 0.095, rnd);
+            [-0.075, -0.125, 0.12], [-0.082, -0.13, 0.19], [-0.045, -0.135, 0.24], [0, -0.138, 0.255],
+            [0.045, -0.135, 0.24], [0.082, -0.13, 0.19], [0.075, -0.125, 0.12],
+        ], 11, 1, 0.042, rnd);
         for (const lado of [-1, 1]) {
-            H.add(new THREE.ConeGeometry(0.032, 0.21, 6), this._mDiente, [lado * 0.085, -0.34, 0.52], [Math.PI + lado * 0.08, 0, 0]);
+            H.add(new THREE.ConeGeometry(0.018, 0.088, 6), this._mDiente, [lado * 0.054, -0.165, 0.235], [Math.PI + lado * 0.06, 0, 0]);
         }
-        // Interior de la boca
-        H.add(new THREE.SphereGeometry(1, 12, 8), this._mBoca, [0, -0.255, 0.30], null, [0.12, 0.03, 0.26]);
+        H.add(new THREE.SphereGeometry(1, 10, 7), this._mBoca, [0, -0.155, 0.17], null, [0.08, 0.032, 0.11]);
         H.construir();
 
-        // Cuernos grandes y retorcidos
+        // Cuernos grandes y curvos (anillados marrón-oscuro mate como la referencia)
         const fCu = new Fusor(this, this._cabeza);
         for (const lado of [-1, 1]) fCu.add(_geoCuerno(lado), this._mCuerno);
         fCu.construir();
 
-        // ── Mandíbula articulada (doble hilera de colmillos) ───────────────
+        // ── Mandíbula articulada ───────────────────────────────────────────
         this._mandibula = new THREE.Group();
-        this._mandibula.position.set(0, -0.20, 0.06);
+        this._mandibula.position.set(0, -0.13, 0.04);
         this._cabeza.add(this._mandibula);
         const fJ = new Fusor(this, this._mandibula);
-        fJ.add(new THREE.SphereGeometry(1, 20, 12), this._mPiel, [0, -0.10, 0.26], null, [0.13, 0.06, 0.30], [0.012, 8, 6]);
-        fJ.add(new THREE.SphereGeometry(0.05, 10, 8), this._mPiel, [0, -0.13, 0.54], null, [1.3, 1, 1]);   // mentón prominente
-        fJ.add(new THREE.SphereGeometry(1, 10, 7), this._mBoca, [0, -0.045, 0.26], null, [0.09, 0.012, 0.22]); // lengua
+        fJ.add(new THREE.SphereGeometry(1, 16, 10), this._mPiel, [0, -0.075, 0.13], null, [0.088, 0.052, 0.152], [0.008, 8, 6]);
+        fJ.add(new THREE.SphereGeometry(0.040, 8, 6), this._mPiel, [0, -0.105, 0.225], null, [1.05, 1.0, 0.9]);
+        fJ.add(new THREE.SphereGeometry(1, 8, 6), this._mBoca, [0, -0.035, 0.14], null, [0.065, 0.010, 0.11]);
         this._dientes(fJ, [
-            [-0.11, -0.06, 0.10], [-0.12, -0.06, 0.30], [-0.085, -0.06, 0.49], [0, -0.06, 0.55],
-            [0.085, -0.06, 0.49], [0.12, -0.06, 0.30], [0.11, -0.06, 0.10],
-        ], 13, -1, 0.075, rnd);
+            [-0.068, -0.042, 0.09], [-0.072, -0.042, 0.17], [-0.04, -0.042, 0.22], [0, -0.042, 0.235],
+            [0.04, -0.042, 0.22], [0.072, -0.042, 0.17], [0.068, -0.042, 0.09],
+        ], 9, -1, 0.038, rnd);
         for (const lado of [-1, 1]) {
-            fJ.add(new THREE.ConeGeometry(0.028, 0.16, 6), this._mDiente, [lado * 0.075, -0.0, 0.52]);
+            fJ.add(new THREE.ConeGeometry(0.016, 0.076, 5), this._mDiente, [lado * 0.048, -0.012, 0.215]);
         }
         fJ.construir();
 
-        // ── Ojos rojo-brasa con pupila vertical de reptil ──────────────────
+        // ── Ojos: esclerótica negra húmeda + iris amarillo brillante con pupila redonda ──
         this._ojos = [];
         for (const lado of [-1, 1]) {
-            const ojo = new THREE.Mesh(this._G(new THREE.SphereGeometry(0.045, 12, 9)), this._mOjo);
-            ojo.position.set(lado * 0.12, 0.08, 0.225);
-            this._cabeza.add(ojo);
-            this._ojos.push(ojo);
+            const esclerotica = new THREE.Mesh(this._G(new THREE.SphereGeometry(0.030, 14, 10)), this._mPupila);
+            esclerotica.scale.set(1.15, 0.85, 0.80);
+            esclerotica.position.set(lado * 0.072, 0.055, 0.200);
+            this._cabeza.add(esclerotica);
 
-            const pupila = new THREE.Mesh(this._G(new THREE.SphereGeometry(1, 8, 6)), this._mPupila);
-            pupila.position.set(lado * 0.12, 0.08, 0.265);
-            pupila.scale.set(0.007, 0.032, 0.012);
-            this._cabeza.add(pupila);
+            const iris = new THREE.Mesh(this._G(new THREE.CircleGeometry(0.020, 20)), this._mOjo);
+            iris.position.set(lado * 0.072, 0.055, 0.226);
+            this._cabeza.add(iris);
+            this._ojos.push(iris);
         }
 
-        // ── Puro encendido en la comisura (brasa pulsante) ─────────────────
+        // ── Puro encendido en la boca (sin quemar la cara con luz excesiva) ─
         const puro = new THREE.Group();
-        puro.position.set(0.115, -0.285, 0.46);
-        puro.rotation.set(0.12, -0.35, 0);
+        puro.position.set(0.050, -0.155, 0.23);
+        puro.rotation.set(0.18, -0.35, 0);
         this._cabeza.add(puro);
         const fP = new Fusor(this, puro, false);
-        fP.add(new THREE.CylinderGeometry(0.034, 0.040, 0.34, 8), this._mPuro, [0, 0, 0.12], [Math.PI / 2, 0, 0]);
-        fP.add(new THREE.CylinderGeometry(0.041, 0.041, 0.04, 8), this._mCeniza, [0, 0, 0.03], [Math.PI / 2, 0, 0]);
-        fP.add(new THREE.CylinderGeometry(0.036, 0.034, 0.05, 8), this._mCeniza, [0, 0, 0.285], [Math.PI / 2, 0, 0]);
+        fP.add(new THREE.CylinderGeometry(0.020, 0.025, 0.28, 8), this._mPuro, [0, 0, 0.10], [Math.PI / 2, 0, 0]);
+        fP.add(new THREE.CylinderGeometry(0.026, 0.026, 0.030, 8), this._mCeniza, [0, 0, 0.02], [Math.PI / 2, 0, 0]);
+        fP.add(new THREE.CylinderGeometry(0.022, 0.020, 0.040, 8), this._mCeniza, [0, 0, 0.235], [Math.PI / 2, 0, 0]);
         fP.construir();
-        this._brasa = new THREE.Mesh(this._G(new THREE.SphereGeometry(0.042, 8, 6)), this._mBrasa);
-        this._brasa.position.z = 0.325;
+        this._brasa = new THREE.Mesh(this._G(new THREE.SphereGeometry(0.026, 8, 6)), this._mBrasa);
+        this._brasa.position.z = 0.265;
         this._brasa.scale.z = 0.6;
         puro.add(this._brasa);
         this._puro = puro;
 
         // Marcador de la boca (donde desaparece el minero)
         this._bocaRef = new THREE.Object3D();
-        this._bocaRef.position.set(0, -0.30, 0.34);
+        this._bocaRef.position.set(0, -0.15, 0.22);
         this._cabeza.add(this._bocaRef);
     }
 
@@ -1007,25 +1026,40 @@ export class TioRig {
     }
 
     _buildCapa() {
-        // Jirones irregulares del poncho: tres segmentos encadenados cada uno
+        // 7 serpentinas de ch'alla coloridas rizadas colgando del cuello/hombros por el pecho
         this._jirones = [];
         const rnd = _rng(2024);
-        const arco = TAU - 1.8;
+        const configs = [
+            { x: -0.22, z: 0.17, largo: 1.05, col: 0 },
+            { x: -0.16, z: 0.20, largo: 0.92, col: 1 },
+            { x: -0.09, z: 0.21, largo: 0.78, col: 2 },
+            { x:  0.00, z: 0.22, largo: 0.68, col: 0 },
+            { x:  0.09, z: 0.21, largo: 0.86, col: 2 },
+            { x:  0.16, z: 0.20, largo: 1.04, col: 1 },
+            { x:  0.22, z: 0.17, largo: 0.96, col: 3 },
+        ];
         for (let i = 0; i < N_JIRONES; i++) {
-            const a = 0.9 + (i + 0.5 + (rnd() - 0.5) * 0.5) * (arco / N_JIRONES);
+            const cfg = configs[i % configs.length];
             const raiz = new THREE.Group();
-            raiz.position.set(Math.sin(a) * 0.80, 0.62, Math.cos(a) * 0.80 * 0.8);
-            raiz.rotation.y = a;
+            raiz.position.set(cfg.x, 0.95, cfg.z);
             this._torso.add(raiz);
 
-            const w = 0.22 + rnd() * 0.12;
-            const largos = [0.36 + rnd() * 0.12, 0.34 + rnd() * 0.12, 0.30 + rnd() * 0.14];
+            const mat = this._mSerp[cfg.col % this._mSerp.length];
             const segs = [];
             let padre = raiz;
+            const segLen = cfg.largo / 3;
             for (let j = 0; j < 3; j++) {
                 const seg = new THREE.Group();
-                seg.position.y = j === 0 ? 0 : -largos[j - 1];
-                const malla = new THREE.Mesh(this._G(_geoJiron(rnd, w * (1 - j * 0.12), largos[j], j === 2 && rnd() < 0.7)), this._mCapa);
+                seg.position.y = j === 0 ? 0 : -segLen;
+                const pts = [];
+                for (let k = 0; k <= 8; k++) {
+                    const u = k / 8;
+                    const ang = (j * 3.4 + u * 4.2) + i * 1.1;
+                    pts.push(new THREE.Vector3(Math.sin(ang) * 0.038, -u * segLen, Math.cos(ang) * 0.022));
+                }
+                const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.011, 4, false);
+                geo.scale(1.8, 1.0, 0.28);
+                const malla = new THREE.Mesh(this._G(geo), mat);
                 seg.add(malla);
                 padre.add(seg);
                 segs.push(seg);
@@ -1036,41 +1070,38 @@ export class TioRig {
     }
 
     _buildCola() {
-        // Cola articulada que termina en un aguijón
+        // Cola delgada y oscura trasera (discreta, mantiene animación de _cola)
         this._cola = [];
         let padre = this._caderas;
         for (let i = 0; i < N_COLA; i++) {
             const eslabon = new THREE.Group();
-            eslabon.position.set(0, i === 0 ? -0.02 : -0.40, i === 0 ? -0.30 : 0);
-            const r0 = 0.14 - i * 0.015, r1 = 0.14 - (i + 1) * 0.015;
+            eslabon.position.set(0, i === 0 ? -0.02 : -0.28, i === 0 ? -0.18 : 0);
+            const r0 = 0.045 - i * 0.006, r1 = 0.045 - (i + 1) * 0.006;
             const f = new Fusor(this, eslabon);
-            f.add(new THREE.CylinderGeometry(r0, r1, 0.40, 8), this._mPiel, [0, -0.20, 0], null, null, [0.01, 6, i]);
-            f.add(new THREE.SphereGeometry(r1 * 1.15, 8, 6), this._mPiel, [0, -0.40, 0]);
-            f.add(new THREE.ConeGeometry(r0 * 0.45, 0.14, 5), this._mHueso, [0, -0.12, -r0 * 0.9], [-0.9, 0, 0]);   // púa dorsal
+            f.add(new THREE.CylinderGeometry(r0, r1, 0.28, 7), this._mPielOsc, [0, -0.14, 0]);
             f.construir();
             padre.add(eslabon);
             this._cola.push(eslabon);
             padre = eslabon;
         }
-        // Aguijón: bulbo de veneno con brillo + púa curva
         const aguijon = new THREE.Group();
-        aguijon.position.y = -0.40;
+        aguijon.position.y = -0.28;
         padre.add(aguijon);
         const fS = new Fusor(this, aguijon);
-        fS.add(new THREE.SphereGeometry(0.075, 10, 8), this._mBrasa, [0, -0.04, 0], null, [1, 1.3, 1]);
-        fS.add(new THREE.ConeGeometry(0.05, 0.40, 6), this._mGarra, [0, -0.30, 0.04], [0.25, 0, 0]);
+        fS.add(new THREE.ConeGeometry(0.025, 0.16, 5), this._mGarra, [0, -0.08, 0.02], [0.25, 0, 0]);
         fS.construir();
         this._aguijon = aguijon;
     }
 
     _buildLuces() {
+        // Montada en _grupo para mantenerse activa aunque _modelo se oculte en FP
         this._luzAura = new THREE.PointLight(0xFF2200, 2.0, 8.0, 1.8);
-        this._luzAura.position.y = 2.4;
-        this._modelo.add(this._luzAura);
+        this._luzAura.position.y = 2.0;
+        this._grupo.add(this._luzAura);
         this._luces.push(this._luzAura);
 
-        this._luzBrasa = new THREE.PointLight(0xff6a00, 2.2, 3.5, 2.0);
-        this._luzBrasa.position.set(0.16, -0.20, 0.52);
+        this._luzBrasa = new THREE.PointLight(0xff6a00, 0.38, 1.2, 2.0);
+        this._luzBrasa.position.set(0.08, -0.16, 0.38);
         this._cabeza.add(this._luzBrasa);
         this._luces.push(this._luzBrasa);
     }
@@ -1330,12 +1361,12 @@ export class TioRig {
         // ── Objetivos de pose por modo (patrulla / alerta / persecución) ────
         let tTorso, tCabX, tCabY, tMand;
         if (modo === 2) {
-            tTorso = 0.62; tCabX = 0.55; tCabY = 0; tMand = 0.30 + Math.abs(sinF) * 0.05;
+            tTorso = 0.36; tCabX = 0.28; tCabY = 0; tMand = 0.28 + Math.abs(sinF) * 0.05;
         } else if (modo === 1) {
-            tTorso = 0.30; tCabX = 0.45 + Math.sin(t * 7) * 0.05; tCabY = Math.sin(t * 1.3) * 0.7; tMand = 0.12;   // olfatea
+            tTorso = 0.16; tCabX = 0.20 + Math.sin(t * 7) * 0.04; tCabY = Math.sin(t * 1.3) * 0.6; tMand = 0.12;   // olfatea
         } else {
-            tTorso = 0.20 + Math.sin(t * 0.9) * 0.02; tCabX = 0.32 + Math.sin(t * 0.4) * 0.06;
-            tCabY = Math.sin(t * 0.5) * 0.5; tMand = 0.10 + Math.abs(sinF) * 0.03;
+            tTorso = 0.08 + Math.sin(t * 0.9) * 0.02; tCabX = 0.06 + Math.sin(t * 0.4) * 0.05;
+            tCabY = Math.sin(t * 0.5) * 0.45; tMand = 0.08 + Math.abs(sinF) * 0.03;
         }
         // Calma (ofrenda): se encoge, mira el altar, baja la agresividad
         tTorso = _lerp(tTorso, 0.12, calma); tCabX = _lerp(tCabX, 0.18, calma); tMand = _lerp(tMand, 0.04, calma);
@@ -1389,23 +1420,25 @@ export class TioRig {
         this._torso.position.y = 0.40 + Math.sin(t * (1.2 + agg)) * (0.02 + agg * 0.03);
         this._columna.rotation.y = Math.sin(t * 0.4) * 0.07 + sinF * 0.10 * blend;
 
-        // ── Brazos largos ─────────────────────────────────────────────────
+        // ── Brazos largos abiertos en pose depredadora amenazante ─────────
         const ampBrazo = (modo === 2 ? 0.55 : 0.28) * blend;
-        const tensado  = agg * 0.35;
-        const colgar   = -this._pTorso * 0.8;          // los brazos cuelgan casi verticales pese a la joroba
-        let bIx = colgar - sinF * ampBrazo - tensado * 0.5 - emb * (-1.1);   // embestida: brazos hacia atrás
-        let bDx = colgar + sinF * ampBrazo - tensado * 0.5 - emb * (-1.1);
-        let bIz = 0.18 - tensado * 0.3;
-        let bDz = -0.18 + tensado * 0.3;
-        let cIx = -0.25 - agg * 0.35;
-        let cDx = -0.25 - agg * 0.35;
-        // Rugido: brazos abiertos y flexionados
-        bIx = _lerp(bIx, -0.3, rug); bDx = _lerp(bDx, -0.3, rug);
-        bIz = _lerp(bIz, 0.9, rug);  bDz = _lerp(bDz, -0.9, rug);
-        cIx = _lerp(cIx, -0.9, rug); cDx = _lerp(cDx, -0.9, rug);
-        // Calma: brazos relajados
-        bIx = _lerp(bIx, colgar, calma); bDx = _lerp(bDx, colgar, calma);
-        cIx = _lerp(cIx, -0.12, calma);  cDx = _lerp(cDx, -0.12, calma);
+        const tensado  = agg * 0.25;
+        const colgar   = -this._pTorso * 0.7 - 0.14;
+        let bIx = colgar - sinF * ampBrazo - tensado * 0.35 - emb * (-1.1);
+        let bDx = colgar + sinF * ampBrazo - tensado * 0.35 - emb * (-1.1);
+        // Signo correcto: brazo I (-X) abre con Z negativo; brazo D (+X) abre con Z positivo
+        let bIz = -0.52 - tensado * 0.22;
+        let bDz =  0.52 + tensado * 0.22;
+        let cIx = -0.42 - agg * 0.25;
+        let cDx = -0.42 - agg * 0.25;
+        // Rugido: brazos bien abiertos y elevados
+        bIx = _lerp(bIx, -0.35, rug); bDx = _lerp(bDx, -0.35, rug);
+        bIz = _lerp(bIz, -0.95, rug); bDz = _lerp(bDz,  0.95, rug);
+        cIx = _lerp(cIx, -0.85, rug); cDx = _lerp(cDx, -0.85, rug);
+        // Calma: brazos más caídos
+        bIx = _lerp(bIx, colgar + 0.1, calma); bDx = _lerp(bDx, colgar + 0.1, calma);
+        bIz = _lerp(bIz, -0.28, calma);        bDz = _lerp(bDz,  0.28, calma);
+        cIx = _lerp(cIx, -0.18, calma);        cDx = _lerp(cDx, -0.18, calma);
         // Captura: ambas manos se adelantan, agarran, suben hasta la cara y sueltan al morder
         if (capU >= 0) {
             let bx = _lerp(bIx, -1.45, capAlc);
@@ -1416,8 +1449,8 @@ export class TioRig {
             cx = _lerp(cx, -0.40, capSuelta);
             const cierre = capAlc * (1 - capSuelta);       // las manos se juntan para sujetarlo
             bIx = bx; bDx = bx; cIx = cx; cDx = cx;
-            bIz = _lerp(bIz, 0.45, cierre);
-            bDz = _lerp(bDz, -0.45, cierre);
+            bIz = _lerp(bIz,  0.35, cierre);
+            bDz = _lerp(bDz, -0.35, cierre);
         }
         this._brazos.I.hombro.rotation.x = bIx;
         this._brazos.D.hombro.rotation.x = bDx;

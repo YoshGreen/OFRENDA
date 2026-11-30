@@ -1,0 +1,20 @@
+\babel@toc {spanish}{}\relax 
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {3.1}{\ignorespaces Lenguajes de programación, librerías y herramientas del proyecto.}}{10}{table.3.1}%
+\contentsline {table}{\numberline {3.2}{\ignorespaces Organización de directorios y módulos principales del repositorio.}}{11}{table.3.2}%
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {4.1}{\ignorespaces Variables del espacio de estados egocéntrico ($|S| = 5.184$).}}{13}{table.4.1}%
+\contentsline {table}{\numberline {4.2}{\ignorespaces Espacio de macro-acciones del agente minero ($|A| = 7$).}}{14}{table.4.2}%
+\contentsline {table}{\numberline {4.3}{\ignorespaces Tabla de penalización por carga (\texttt {CARGA\_TABLA} en \texttt {config.py}).}}{14}{table.4.3}%
+\contentsline {table}{\numberline {4.4}{\ignorespaces Tabla de recompensas RL (\texttt {Recompensa} en \texttt {config.py}) frente a puntuación en Bs.}}{15}{table.4.4}%
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {7.1}{\ignorespaces Modos de juego disponibles y controles principales.}}{22}{table.7.1}%
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {9.1}{\ignorespaces Métricas finales consolidadas en los últimos 500 episodios (datos reales de \texttt {bitacora/runs/}).}}{26}{table.9.1}%
+\contentsline {table}{\numberline {9.2}{\ignorespaces Resultados del lote experimental \texttt {q\_vs\_sarsa} (\texttt {20261128T133929}).}}{29}{table.9.2}%
+\addvspace {10\p@ }

@@ -40,6 +40,7 @@
       </div>
       <nav class="menu-nav">
         <button class="btn-menu btn-menu-pro" id="btn-jugar">⛏ Jugar</button>
+        <button class="btn-menu btn-menu-pro" id="btn-personajes">🎭 Personajes</button>
         <button class="btn-menu btn-menu-pro" id="btn-como">📜 ¿Cómo se juega?</button>
         <button class="btn-menu btn-menu-pro" id="btn-opciones">⚙ Opciones</button>
         <button class="btn-menu btn-menu-pro" id="btn-acerca">ℹ Acerca del proyecto</button>
@@ -362,6 +363,62 @@
         </section>
       </div>
       <button class="btn-menu" id="btn-volver-opciones" data-volver="pantalla-menu">← Volver</button>
+    </div>
+  </div>
+
+  <!-- Pantalla Visor de Personajes 3D -->
+  <div id="pantalla-personajes" class="pantalla">
+    <canvas id="canvas-personajes"></canvas>
+    <div class="visor-overlay">
+      <div class="visor-header">
+        <h2>🎭 Visor de Personajes</h2>
+        <p class="visor-hint">Arrastra para rotar 360° · Rueda del mouse para zoom</p>
+      </div>
+
+      <div class="visor-controles">
+        <div class="visor-grupo">
+          <span class="visor-label">Personaje</span>
+          <div class="visor-tabs">
+            <button type="button" class="btn-visor activo" data-personaje="minero">⛏ Minero</button>
+            <button type="button" class="btn-visor" data-personaje="tio">👹 El Tío (Supay)</button>
+          </div>
+        </div>
+
+        <div class="visor-grupo" id="visor-anims-minero">
+          <span class="visor-label">Animación del Minero</span>
+          <div class="visor-anim-grid">
+            <button type="button" class="btn-visor-anim activo" data-anim="idle">Reposo</button>
+            <button type="button" class="btn-visor-anim" data-anim="caminar">Caminata</button>
+            <button type="button" class="btn-visor-anim" data-anim="carga">Con Carga (Oro)</button>
+            <button type="button" class="btn-visor-anim" data-anim="picar">Picar Veta</button>
+            <button type="button" class="btn-visor-anim" data-anim="ofrendar">Ofrendar</button>
+          </div>
+        </div>
+
+        <div class="visor-grupo" id="visor-anims-tio" style="display:none">
+          <span class="visor-label">Animación del Supay</span>
+          <div class="visor-anim-grid">
+            <button type="button" class="btn-visor-anim activo" data-anim="patrulla">Patrullar</button>
+            <button type="button" class="btn-visor-anim" data-anim="alerta">Rugido / Alerta</button>
+            <button type="button" class="btn-visor-anim" data-anim="perseguir">Persecución</button>
+            <button type="button" class="btn-visor-anim btn-jumpscare" data-anim="jumpscare">⚡ Jump Scare</button>
+          </div>
+        </div>
+
+        <div class="visor-grupo visor-extras">
+          <label class="visor-check">
+            <input type="checkbox" id="chk-visor-luz" checked>
+            <span>Luz de estudio (clara)</span>
+          </label>
+          <label class="visor-check" id="lbl-visor-linterna">
+            <input type="checkbox" id="chk-visor-linterna" checked>
+            <span>Linterna del casco</span>
+          </label>
+          <button type="button" class="btn-visor-sec" id="btn-visor-reset">↺ Centrar cámara</button>
+        </div>
+      </div>
+
+      <button class="btn-menu" id="btn-volver-personajes" data-volver="pantalla-menu">← Volver al menú</button>
     </div>
   </div>
 
