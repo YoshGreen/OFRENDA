@@ -33,26 +33,187 @@ html, body {
 }
 .pantalla.activa { display: flex; }
 
-/* ── Pantalla de carga ─────────────────────────────────────── */
+/* ── Pantalla de carga (Silueta del Supay) ───────────────────── */
 #pantalla-carga {
-  background: var(--negro);
+  position: fixed;
+  inset: 0;
   flex-direction: column;
-  gap: 24px;
+  align-items: center;
+  justify-content: center;
+  gap: 2.2vh;
+  padding: env(safe-area-inset-top, 0px) 16px env(safe-area-inset-bottom, 0px);
+  background: radial-gradient(ellipse 62% 56% at 50% 40%, #5c0b05 0%, #260503 38%, #050302 78%);
+  overflow: hidden;
+  z-index: 60;
 }
-.carga-contenido {
-  display: flex; flex-direction: column;
-  align-items: center; gap: 20px;
+/* Resplandor que palpita como un latido detrás del Supay */
+#pantalla-carga::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: min(90vw, 760px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(255, 30, 10, 0.55) 0%, rgba(255, 30, 10, 0) 62%);
+  animation: cargaLatido 1.9s ease-in-out infinite;
+  pointer-events: none;
 }
+/* Viñeta */
+#pantalla-carga::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.85) 100%);
+}
+
+#carga-brasas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+.brasa {
+  position: absolute;
+  bottom: -12px;
+  z-index: 0;
+  border-radius: 50%;
+  background: #ff7a1a;
+  box-shadow: 0 0 8px 2px rgba(255, 100, 20, 0.8);
+  opacity: 0;
+  animation: cargaSubir var(--dur) linear var(--del) infinite;
+}
+
+.supay {
+  position: relative;
+  z-index: 1;
+  height: min(46vh, 420px);
+  width: auto;
+  filter: drop-shadow(0 0 28px rgba(255, 30, 10, 0.55));
+  animation: cargaEmerge 1.6s cubic-bezier(0.2, 0.7, 0.2, 1) both, cargaRespira 5s ease-in-out 1.6s infinite;
+}
+.supay .cuerpo { fill: #000; }
+.supay .ojo {
+  fill: #ff2a10;
+  filter: drop-shadow(0 0 10px #ff1e1e) drop-shadow(0 0 26px #ff1e1e);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cargaOjos 1.9s ease-in-out infinite, cargaParpadeo 7s linear infinite;
+}
+
+#pantalla-carga .titulo {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  margin: 0;
+  line-height: 1.1;
+}
+#pantalla-carga .titulo b {
+  display: block;
+  font-size: clamp(2rem, 7vw, 3.4rem);
+  letter-spacing: 0.35em;
+  padding-left: 0.35em;
+  color: var(--altar);
+  text-shadow: 0 0 20px var(--altar), 0 0 60px rgba(255, 140, 0, 0.3);
+}
+#pantalla-carga .titulo span {
+  display: block;
+  margin-top: 8px;
+  font-size: clamp(0.7rem, 2.4vw, 0.95rem);
+  letter-spacing: 0.3em;
+  color: #c9a27a;
+}
+
 .barra-carga-wrap {
-  width: 320px; height: 6px;
-  background: #222; border-radius: 3px; overflow: hidden;
+  position: relative;
+  z-index: 1;
+  width: min(420px, 80vw);
+  height: 5px;
+  background: #2b1a10;
+  border-radius: 3px;
+  overflow: hidden;
 }
 .barra-carga {
-  height: 100%; width: 0%;
+  height: 100%;
+  width: 0%;
   background: var(--altar);
-  transition: width 0.3s ease;
+  box-shadow: 0 0 12px var(--altar);
+  transition: width 0.25s ease-out;
 }
-#carga-msg, #carga-mensaje { color: #888; font-size: 0.8rem; letter-spacing: 1px; }
+.carga-meta {
+  position: relative;
+  z-index: 1;
+  width: min(420px, 80vw);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+#carga-msg, #carga-mensaje {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--altar);
+  letter-spacing: 0.1em;
+  min-height: 1.2em;
+}
+#carga-porcentaje {
+  color: #ffbd6b;
+  font-size: 0.82rem;
+  font-weight: 700;
+  min-width: 38px;
+  text-align: right;
+}
+.consejo {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  font-size: 0.72rem;
+  color: #7a6a5a;
+  letter-spacing: 0.1em;
+  text-align: center;
+}
+.carga-reintentar {
+  position: relative;
+  z-index: 2;
+  margin-top: 4px;
+  padding: 8px 18px;
+  font-size: 0.82rem;
+}
+
+@keyframes cargaLatido {
+  0%, 100% { opacity: 0.55; transform: translate(-50%, -50%) scale(0.96); }
+  12%      { opacity: 1.00; transform: translate(-50%, -50%) scale(1.04); }
+  30%      { opacity: 0.70; }
+  40%      { opacity: 0.95; }
+}
+@keyframes cargaEmerge {
+  from { opacity: 0; transform: scale(0.88) translateY(20px); filter: blur(8px) drop-shadow(0 0 0 transparent); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes cargaRespira {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.018) translateY(-4px); }
+}
+@keyframes cargaOjos {
+  0%, 100% { opacity: 0.65; }
+  12%      { opacity: 1.00; }
+  40%      { opacity: 0.85; }
+}
+@keyframes cargaParpadeo {
+  0%, 93%, 100% { transform: scaleY(1); }
+  95%           { transform: scaleY(0.08); }
+}
+@keyframes cargaSubir {
+  0%   { opacity: 0; transform: translate(0, 0) scale(1); }
+  10%  { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--dx), -105vh) scale(0.3); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #pantalla-carga::before, .supay, .supay .ojo { animation: none !important; transition: none !important; }
+  .brasa { display: none; }
+}
 
 /* ── Título del juego ──────────────────────────────────────── */
 .titulo-juego {
@@ -330,11 +491,18 @@ kbd {
 
 /* ── Selección de modo ─────────────────────────────────────── */
 #pantalla-modos {
-  background: rgba(0,0,0,0.9);
+  background: #030202;
   overflow-y: auto;
   padding: 20px 16px;
 }
+#canvas-modos {
+  position: fixed; inset: 0;
+  width: 100%; height: 100%;
+  z-index: 0; pointer-events: none;
+}
 .modos-panel {
+  position: relative; z-index: 1;
+  background: radial-gradient(ellipse at center, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.35) 60%, transparent 100%);
   max-width: 1080px; width: 100%;
   margin: auto;
   padding: 16px 20px;
@@ -681,24 +849,62 @@ kbd {
 }
 
 #tactil-dpad {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
+  position: relative;
+  width: 152px;
+  height: 152px;
+  pointer-events: auto;
+  touch-action: none;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.65));
 }
 
-.dpad-fila {
-  display: flex;
-  gap: 6px;
+.dpad-fondo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 .btn-dir {
-  width: 50px;
-  height: 50px;
-  font-size: 18px;
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  border-radius: 10px;
+  transition: background 0.08s ease, transform 0.08s ease;
+}
+
+.dpad-arriba    { top: 4px;    left: 52px; }
+.dpad-abajo     { bottom: 4px; left: 52px; }
+.dpad-izquierda { top: 52px;   left: 4px;  }
+.dpad-derecha   { top: 52px;   right: 4px; }
+
+.dpad-flecha {
+  width: 22px;
+  height: 22px;
+  fill: #4f545e;
+  transition: fill 0.08s ease, transform 0.08s ease;
+}
+
+.btn-dir.presionado,
+.btn-dir:active {
+  background: rgba(255, 140, 40, 0.30);
+  transform: scale(0.93);
+}
+
+.btn-dir.presionado .dpad-flecha,
+.btn-dir:active .dpad-flecha {
+  fill: #1b1d22;
 }
 
 #tactil-acciones {
@@ -771,10 +977,21 @@ kbd {
 }
 
 @media (max-height: 500px) and (hover: none) and (pointer: coarse) {
+  #tactil-dpad {
+    width: 128px;
+    height: 128px;
+  }
   .btn-dir {
-    width: 44px;
-    height: 44px;
-    font-size: 16px;
+    width: 40px;
+    height: 40px;
+  }
+  .dpad-arriba    { top: 3px;    left: 44px; }
+  .dpad-abajo     { bottom: 3px; left: 44px; }
+  .dpad-izquierda { top: 44px;   left: 3px;  }
+  .dpad-derecha   { top: 44px;   right: 3px; }
+  .dpad-flecha {
+    width: 18px;
+    height: 18px;
   }
   .btn-tactil {
     padding: 6px 9px;

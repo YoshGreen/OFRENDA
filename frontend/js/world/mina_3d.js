@@ -107,8 +107,13 @@ function crearTexturaSuelo(size = 128) {
   return tex;
 }
 
+// Caché de lienzos procedurales para no recalcular fBm en cada partida
+const _CACHE_LIENZO_ROCA = new Map();
+
 // Textura granular de roca fracturada (sin círculos ni elipses)
-function crearTexturaRocaSocavon(size = 256) {
+function _obtenerLienzoRocaSocavon(size = 256) {
+  if (_CACHE_LIENZO_ROCA.has(size)) return _CACHE_LIENZO_ROCA.get(size);
+
   const cv = document.createElement('canvas');
   cv.width = cv.height = size;
   const ctx = cv.getContext('2d');
@@ -131,7 +136,7 @@ function crearTexturaRocaSocavon(size = 256) {
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       // fBm de 4 octavas + grietas angulares (ridged noise: 1 - |2n - 1|)
-      let f = 0, amp = 0.5, freq = 0.04;
+      let f = 0, amp = 0.5, freq = 0.04 * (256 / size);
       for (let o = 0; o < 4; o++) {
         const n = vnoise(x * freq, y * freq, o * 19.3);
         const ridge = 1.0 - Math.abs(n * 2.0 - 1.0);
@@ -150,46 +155,21 @@ function crearTexturaRocaSocavon(size = 256) {
     }
   }
   ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(cv);
+  _CACHE_LIENZO_ROCA.set(size, cv);
+  return cv;
+}
+
+function crearTexturaRocaSocavon(size = 256) {
+  const tex = new THREE.CanvasTexture(_obtenerLienzoRocaSocavon(size));
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   return tex;
 }
 
-// Ruido fBm determinista compartido por los mapas PBR de roca y suelo.
-function crearMapasPBR(size = 256, suelo = false) {
-  const altura = new Float32Array(size * size);
-  const hash = (x, y, octava) => {
-    const v = Math.sin(x * 127.1 + y * 311.7 + octava * 74.7) * 43758.5453;
-    return v - Math.floor(v);
-  };
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    let suma = 0, peso = 0;
-    for (let o = 0; o < 5; o++) {
-      const escala = 2 ** o, p = 1 / escala;
-      suma += hash(Math.floor(x / escala), Math.floor(y / escala), o) * p;
-      peso += p;
-    }
-    altura[y * size + x] = suma / peso;
-  }
-  const canvas = () => { const c = document.createElement('canvas'); c.width = c.height = size; return [c, c.getContext('2d')]; };
-  const [albedo, ac] = canvas(), [normal, nc] = canvas(), [rough, rc] = canvas();
-  const ai = ac.createImageData(size, size), ni = nc.createImageData(size, size), ri = rc.createImageData(size, size);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const i = y * size + x, h = altura[i], left = altura[y * size + (x + size - 1) % size], right = altura[y * size + (x + 1) % size];
-    const up = altura[((y + size - 1) % size) * size + x], down = altura[((y + 1) % size) * size + x];
-    const k = i * 4, dark = (h - 0.5) * (suelo ? 66 : 74), wet = h < 0.27;
-    ai.data[k] = (suelo ? 63 : 74) + dark; ai.data[k + 1] = (suelo ? 49 : 62) + dark * 0.88; ai.data[k + 2] = (suelo ? 39 : 53) + dark * 0.72; ai.data[k + 3] = 255;
-    ni.data[k] = 128 + (left - right) * 220; ni.data[k + 1] = 128 + (up - down) * 220; ni.data[k + 2] = 250; ni.data[k + 3] = 255;
-    const r = wet ? 74 : 232; ri.data[k] = ri.data[k + 1] = ri.data[k + 2] = r; ri.data[k + 3] = 255;
-  }
-  ac.putImageData(ai, 0, 0); nc.putImageData(ni, 0, 0); rc.putImageData(ri, 0, 0);
-  const tex = c => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
-  return { map: tex(albedo), normalMap: tex(normal), roughnessMap: tex(rough) };
-}
-
-function crearRocaOrganica() {
-  // Bloque de roca de caverna subdividido y fracturado (sin forma de elipse)
-  const geo = new THREE.BoxGeometry(TILE, WALL_H, TILE, 5, 8, 5);
+function crearRocaOrganica(ligero = false) {
+  // Bloque de roca de caverna subdividido y fracturado (ligero en móvil para 60 FPS)
+  const segX = ligero ? 2 : 5;
+  const segY = ligero ? 3 : 8;
+  const geo = new THREE.BoxGeometry(TILE, WALL_H, TILE, segX, segY, segX);
   const p = geo.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
@@ -210,9 +190,13 @@ function crearRocaOrganica() {
 }
 
 // Bóveda redondeada continua de túnel (eje Z, techo curvo en +Y como el menú 3D)
-function crearTunelRedondeado() {
+function crearTunelRedondeado(ligero = false) {
   // Con rotateX(+PI/2), y_cyl -> z y (-z_cyl) -> y, así que theta=PI apunta recto a +Y
-  const geo = new THREE.CylinderGeometry(1.18, 1.18, TILE + 0.08, 16, 4, true, Math.PI * 0.36, Math.PI * 1.28);
+  const geo = new THREE.CylinderGeometry(
+    1.18, 1.18, TILE + 0.08,
+    ligero ? 9 : 16, ligero ? 2 : 4,
+    true, Math.PI * 0.36, Math.PI * 1.28
+  );
   geo.rotateX(Math.PI / 2);
   const p = geo.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -225,9 +209,13 @@ function crearTunelRedondeado() {
 }
 
 // Media bóveda rocosa adosada al lado de una pared (-Z) para esquinas, cruces y salas sin obstruir pasos abiertos
-function crearMediaBovedaPared() {
+function crearMediaBovedaPared(ligero = false) {
   // Con rotateZ(+PI/2), y_cyl -> -x (ancho), x_cyl -> +y (altura), z_cyl -> +z (hacia pared -Z en theta=PI/2..1.14PI)
-  const geo = new THREE.CylinderGeometry(1.18, 1.18, TILE + 0.08, 8, 4, true, Math.PI * 0.5, Math.PI * 0.64);
+  const geo = new THREE.CylinderGeometry(
+    1.18, 1.18, TILE + 0.08,
+    ligero ? 5 : 8, ligero ? 2 : 4,
+    true, Math.PI * 0.5, Math.PI * 0.64
+  );
   geo.rotateZ(Math.PI / 2);
   const p = geo.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -240,8 +228,9 @@ function crearMediaBovedaPared() {
 }
 
 // Techo rocoso de cruce / sala a la altura exacta de la cumbre de la bóveda
-function crearTechoCruce() {
-  const geo = new THREE.PlaneGeometry(TILE + 0.14, TILE + 0.14, 3, 3);
+function crearTechoCruce(ligero = false) {
+  const seg = ligero ? 1 : 3;
+  const geo = new THREE.PlaneGeometry(TILE + 0.14, TILE + 0.14, seg, seg);
   geo.rotateX(Math.PI / 2); // Normal apunta abajo (-Y)
   const p = geo.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -258,13 +247,16 @@ export class Mina3D {
   /**
    * @param {THREE.Scene} escena
    * @param {object} mapaData - Respuesta de /api/map
+   * @param {{ ligero?: boolean, sombras?: boolean }} [opts]
    */
-  constructor(escena, mapaData) {
+  constructor(escena, mapaData, opts = {}) {
     this._escena   = escena;
     this._mapa     = mapaData;
     this._filas    = mapaData.rows;
     this._cols     = mapaData.cols;
     this._grid     = mapaData.grid;
+    this._ligero   = !!opts.ligero;
+    this._sombras  = opts.sombras !== undefined ? !!opts.sombras : !this._ligero;
 
     // Referencias a objetos de juego actualizables
     /** @type {Map<string, THREE.Mesh>} */
@@ -276,12 +268,10 @@ export class Mina3D {
     // Objetos a limpiar en dispose()
     this._disposables = [];
 
-    this._pbrRoca = crearMapasPBR(256, false);
-    this._pbrSuelo = crearMapasPBR(256, true);
-    this._texRocaSocavon = crearTexturaRocaSocavon(256);
-    this._texRoca  = this._texRocaSocavon;
-    this._texSuelo = this._texRocaSocavon.clone();
-    this._texSuelo.needsUpdate = true;
+    const texSize = this._ligero ? 128 : 256;
+    this._texRoca  = crearTexturaRocaSocavon(texSize);
+    this._texSuelo = crearTexturaRocaSocavon(texSize);
+    this._disposables.push(this._texRoca, this._texSuelo);
 
     this._construir();
   }
@@ -306,7 +296,7 @@ export class Mina3D {
     const hierro = new THREE.MeshStandardMaterial({ color: 0x5c534a, roughness: 0.45, metalness: 0.75 });
     const matBoveda = new THREE.MeshStandardMaterial({
       map:         this._texRoca,
-      bumpMap:     this._texRoca,
+      bumpMap:     this._ligero ? null : this._texRoca,
       bumpScale:   0.22,
       color:       0xc29e7a,
       roughness:   0.92,
@@ -402,7 +392,7 @@ export class Mina3D {
 
     const matTechoCruce = new THREE.MeshStandardMaterial({
       map:         this._texRoca,
-      bumpMap:     this._texRoca,
+      bumpMap:     this._ligero ? null : this._texRoca,
       bumpScale:   0.20,
       color:       0xaa8663,
       roughness:   0.94,
@@ -410,10 +400,10 @@ export class Mina3D {
       flatShading: true,
     });
 
-    instanciar(crearTunelRedondeado(), matBoveda, tramosRectos, this._grupoBovedas);
-    instanciar(crearMediaBovedaPared(), matBoveda, mediasBovedas, this._grupoBovedas);
-    instanciar(crearTechoCruce(), matTechoCruce, techosCruce, this._grupoBovedas);
-    instanciar(new THREE.CylinderGeometry(0.09, 0.09, 1.85, 7), madera, dinteles, this._grupoBovedas, 0, Math.PI / 2);
+    instanciar(crearTunelRedondeado(this._ligero), matBoveda, tramosRectos, this._grupoBovedas);
+    instanciar(crearMediaBovedaPared(this._ligero), matBoveda, mediasBovedas, this._grupoBovedas);
+    instanciar(crearTechoCruce(this._ligero), matTechoCruce, techosCruce, this._grupoBovedas);
+    instanciar(new THREE.CylinderGeometry(0.09, 0.09, 1.85, this._ligero ? 5 : 7), madera, dinteles, this._grupoBovedas, 0, Math.PI / 2);
   }
 
   _construirParedes() {
@@ -424,10 +414,10 @@ export class Mina3D {
       for (let c = 0; c < this._cols; c++)
         if (grid[r][c] === CELDA.PARED) nParedes++;
 
-    const geo  = crearRocaOrganica();
+    const geo  = crearRocaOrganica(this._ligero);
     const mat  = new THREE.MeshStandardMaterial({
       map:          this._texRoca,
-      bumpMap:      this._texRoca,
+      bumpMap:      this._ligero ? null : this._texRoca,
       bumpScale:    0.24,
       color:        0xc8a47e,
       roughness:    0.92,
@@ -436,8 +426,8 @@ export class Mina3D {
     });
     const mesh = new THREE.InstancedMesh(geo, mat, nParedes);
     this._mallaParedes = mesh;
-    mesh.receiveShadow = true;
-    mesh.castShadow    = true;
+    mesh.receiveShadow = this._sombras;
+    mesh.castShadow    = this._sombras;
 
     const dummy = new THREE.Object3D();
     let idx = 0;
@@ -458,7 +448,7 @@ export class Mina3D {
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     this._escena.add(mesh);
-    this._disposables.push(geo, mat, ...Object.values(this._pbrRoca));
+    this._disposables.push(geo, mat);
   }
 
   _construirSueloCielo() {
@@ -471,7 +461,7 @@ export class Mina3D {
     const geoS  = new THREE.PlaneGeometry(ancho, alto);
     const matS  = new THREE.MeshStandardMaterial({
       map:       texS,
-      bumpMap:   texS,
+      bumpMap:   this._ligero ? null : texS,
       bumpScale: 0.12,
       roughness: 0.32,
       metalness: 0.18,
@@ -480,14 +470,14 @@ export class Mina3D {
     const suelo = new THREE.Mesh(geoS, matS);
     suelo.rotation.x = -Math.PI / 2;
     suelo.position.set(ancho / 2, 0, alto / 2);
-    suelo.receiveShadow = true;
+    suelo.receiveShadow = this._sombras;
     this._escena.add(suelo);
 
     // Techo rocoso (oculto en Vista General [0])
     const geoT  = new THREE.PlaneGeometry(ancho, alto);
     const matT  = new THREE.MeshStandardMaterial({
       map:       texS,
-      bumpMap:   texS,
+      bumpMap:   this._ligero ? null : texS,
       bumpScale: 0.16,
       color:     0x4a3624,
       roughness: 0.92,
@@ -510,7 +500,7 @@ export class Mina3D {
     this._escena.add(this._luzSol);
     this._escena.add(this._luzSol.target);
 
-    this._disposables.push(geoS, matS, ...Object.values(this._pbrSuelo), geoT, matT);
+    this._disposables.push(geoS, matS, geoT, matT);
   }
 
   _construirBocamina() {
@@ -616,10 +606,12 @@ export class Mina3D {
       f.position.set(pos.x, WALL_H - 0.4, pos.z);
       this._escena.add(f);
 
-      const luz = new THREE.PointLight(0x44FF88, 1.2, TILE * 4);
-      luz.position.copy(f.position);
-      this._escena.add(luz);
-      this._luces_carburo.set(`${cr},${cc}`, luz);
+      if (!this._ligero) {
+        const luz = new THREE.PointLight(0x44FF88, 1.2, TILE * 4);
+        luz.position.copy(f.position);
+        this._escena.add(luz);
+        this._luces_carburo.set(`${cr},${cc}`, luz);
+      }
 
       this._disposables.push(geo);
     });
@@ -627,31 +619,41 @@ export class Mina3D {
   }
 
   _construirVetas() {
+    this._geoVetaCristal = new THREE.OctahedronGeometry(0.14, 0);
+    this._matVetaPlata = new THREE.MeshStandardMaterial({
+      color: COLOR.plata,
+      roughness: 0.3,
+      metalness: 0.5,
+      emissive: COLOR.emissive_plata,
+      emissiveIntensity: 0.4,
+    });
+    this._matVetaOro = new THREE.MeshStandardMaterial({
+      color: COLOR.oro,
+      roughness: 0.3,
+      metalness: 0.8,
+      emissive: COLOR.emissive_oro,
+      emissiveIntensity: 0.4,
+    });
+    this._disposables.push(this._geoVetaCristal, this._matVetaPlata, this._matVetaOro);
+
     this._mapa.silver.forEach(([sr, sc]) => this._crearVeta(sr, sc, 'plata'));
     this._mapa.gold.forEach(([gr, gc])   => this._crearVeta(gr, gc, 'oro'));
   }
 
   _crearVeta(fila, col, tipo) {
-    const pos    = celdaAPos(fila, col);
-    const color  = tipo === 'oro' ? COLOR.oro : COLOR.plata;
-    const emissive = tipo === 'oro' ? COLOR.emissive_oro : COLOR.emissive_plata;
+    const pos = celdaAPos(fila, col);
+    const mat = tipo === 'oro' ? this._matVetaOro : this._matVetaPlata;
 
-    const mat = new THREE.MeshStandardMaterial({
-      color,
-      roughness:         0.3,
-      metalness:         tipo === 'oro' ? 0.8 : 0.5,
-      emissive,
-      emissiveIntensity: 0.4,
-    });
-
-    // Grupo de cristales (octaedros/prismas)
+    // Grupo de cristales reutilizando geometría y material compartidos
     const grupo = new THREE.Group();
     const rng = (s) => { const v = Math.sin(s) * 43758.5453; return v - Math.floor(v); };
     const seed = fila * 100 + col;
+    const numCristales = this._ligero ? 2 : 4;
 
-    for (let k = 0; k < 4; k++) {
-      const geo = new THREE.OctahedronGeometry(0.08 + rng(seed + k) * 0.1, 0);
-      const c   = new THREE.Mesh(geo, mat);
+    for (let k = 0; k < numCristales; k++) {
+      const c = new THREE.Mesh(this._geoVetaCristal, mat);
+      const esc = (0.08 + rng(seed + k) * 0.1) / 0.14;
+      c.scale.setScalar(esc);
       c.position.set(
         (rng(seed + k * 7) - 0.5) * 0.6,
         0.1 + rng(seed + k * 11) * 0.5,
@@ -663,12 +665,10 @@ export class Mina3D {
         0,
       );
       grupo.add(c);
-      this._disposables.push(geo);
     }
     grupo.position.copy(pos);
     this._escena.add(grupo);
     this._vetas.set(`${fila},${col}`, grupo);
-    this._disposables.push(mat);
   }
 
   _construirNiebla() {

@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.28 (MiKTeX 25.12) (preloaded format=pdflatex 2026.10.3)  29 NOV 2026 21:36
+This is pdfTeX, Version 3.141592653-2.6-1.40.28 (MiKTeX 25.12) (preloaded format=pdflatex 2026.10.3)  30 NOV 2026 23:37
 entering extended mode
  restricted \write18 enabled.
  %&-line parsing enabled.
@@ -1081,7 +1081,7 @@ pdfTeX warning (ext4): destination with the same identifier (name{page.1}) has
 been already used, duplicate ignored
 <to be read again> 
                    \relax 
-l.34 ...roducibilidad y Evolución}{23}{chapter.8}
+l.34 ...roducibilidad y Evolución}{24}{chapter.8}
                                                   % [1
 
 ])
@@ -1674,35 +1674,76 @@ Underfull \hbox (badness 10000) in alignment at lines 813--813
 [][][][][][] 
  []
 
+
+Underfull \hbox (badness 10000) in paragraph at lines 834--834
+[]|\T1/cmr/bx/n/10.95 Corrida
+ []
+
+
+Overfull \hbox (174.85374pt too wide) in paragraph at lines 834--834
+[]|\T1/cmtt/m/n/10.95 20261127T165545_q_learning_g095_a01_s42| 
+ []
+
+
+Overfull \hbox (140.90352pt too wide) in paragraph at lines 834--834
+[]|\T1/cmtt/m/n/10.95 20261127T184158_sarsa_g095_a01_s7| 
+ []
+
+
+Overfull \hbox (140.90352pt too wide) in paragraph at lines 834--834
+[]|\T1/cmtt/m/n/10.95 20261128T183332_sarsa_g095_a02_s7| 
+ []
+
+
+Overfull \hbox (174.85374pt too wide) in paragraph at lines 834--834
+[]|\T1/cmtt/m/n/10.95 20261129T190019_q_learning_g095_a02_s42| 
+ []
+
+
+Overfull \hbox (140.90352pt too wide) in paragraph at lines 834--834
+[]|\T1/cmtt/m/n/10.95 20261129T175516_sarsa_g095_a02_s7| 
+ []
+
+
+Overfull \hbox (180.51212pt too wide) in paragraph at lines 834--834
+[]|\T1/cmtt/m/n/10.95 20261129T175504_q_learning_g095_a015_s42| 
+ []
+
 [29
 pdfTeX warning (ext4): destination with the same identifier (name{figure.9.6}) 
 has been already used, duplicate ignored
 <argument> ...shipout:D \box_use:N \l_shipout_box 
                                                   \__shipout_drop_firstpage_...
-l.821 \chapter
-              {Conclusiones y Trabajo Futuro}
+l.836 
+      
 pdfTeX warning (ext4): destination with the same identifier (name{table.9.2}) h
 as been already used, duplicate ignored
 <argument> ...shipout:D \box_use:N \l_shipout_box 
                                                   \__shipout_drop_firstpage_...
-l.821 \chapter
+l.836 
+      ] [30
+pdfTeX warning (ext4): destination with the same identifier (name{table.9.3}) h
+as been already used, duplicate ignored
+<argument> ...shipout:D \box_use:N \l_shipout_box 
+                                                  \__shipout_drop_firstpage_...
+l.844 \chapter
               {Conclusiones y Trabajo Futuro}]
 Cap\'{\i }tulo 10.
 
-Underfull \hbox (badness 10000) in paragraph at lines 827--828
+Underfull \hbox (badness 10000) in paragraph at lines 850--851
 []\T1/cmr/bx/n/12 Arquitectura au-to-ri-ta-ti-va y re-pro-du-ci-bi-li-dad: \T1/
 cmr/m/n/12 la se-pa-ra-ci�n en-tre
  []
 
 
-Underfull \hbox (badness 1648) in paragraph at lines 827--828
+Underfull \hbox (badness 1648) in paragraph at lines 850--851
 \T1/cmr/m/n/12 Python/FastAPI y Th-ree.js per-mi-te ofre-cer un vi-deo-jue-go 3
 D flui-do a 60
  []
 
-[30
+[31
 
-] [31
+] [32
 
 ] (informe_el_tio_de_la_mina.aux
 LaTeX Info: Redefining \. on input line 11.
@@ -1712,15 +1753,22 @@ LaTeX Info: Redefining \% on input line 11.
 LaTeX2e <2025-11-01>
 L3 programming layer <2025-12-24>
  ***********
-Package rerunfilecheck Info: File `informe_el_tio_de_la_mina.out' has not chang
-ed.
-(rerunfilecheck)             Checksum: 3A021E2EDDA56ECA27A392BAE7AD8C5D;11235.
+
+
+Package rerunfilecheck Warning: File `informe_el_tio_de_la_mina.out' has change
+d.
+(rerunfilecheck)                Rerun to get outlines right
+(rerunfilecheck)                or use package `bookmark'.
+
+Package rerunfilecheck Info: Checksums for `informe_el_tio_de_la_mina.out':
+(rerunfilecheck)             Before: 3A021E2EDDA56ECA27A392BAE7AD8C5D;11235
+(rerunfilecheck)             After:  E516D12DA77EA41C22D874768A1636CB;11624.
  ) 
 Here is how much of TeX's memory you used:
- 36680 strings out of 467871
- 839574 string characters out of 5417892
+ 36684 strings out of 467871
+ 839619 string characters out of 5417892
  1397522 words of memory out of 5000000
- 64825 multiletter control sequences out of 15000+600000
+ 64826 multiletter control sequences out of 15000+600000
  655050 words of font info for 104 fonts, out of 8000000 for 9000
  1141 hyphenation exceptions out of 8191
  84i,19n,94p,996b,2239s stack positions out of 10000i,1000n,20000p,200000b,200000s
@@ -1765,9 +1813,9 @@ public/amsfonts/cm/cmsy6.pfb><C:/Users/YOSHUA/AppData/Local/Programs/MiKTeX/fon
 ts/type1/public/amsfonts/cm/cmsy7.pfb><C:/Users/YOSHUA/AppData/Local/Programs/M
 iKTeX/fonts/type1/public/amsfonts/cm/cmsy8.pfb><C:/Users/YOSHUA/AppData/Local/P
 rograms/MiKTeX/fonts/type1/public/amsfonts/symbols/msbm10.pfb>
-Output written on informe_el_tio_de_la_mina.pdf (32 pages, 3026278 bytes).
+Output written on informe_el_tio_de_la_mina.pdf (33 pages, 3034137 bytes).
 PDF statistics:
- 1593 PDF objects out of 1728 (max. 8388607)
- 146 named destinations out of 1000 (max. 500000)
+ 1615 PDF objects out of 1728 (max. 8388607)
+ 149 named destinations out of 1000 (max. 500000)
  412 words of extra memory for PDF output out of 10000 (max. 10000000)
 

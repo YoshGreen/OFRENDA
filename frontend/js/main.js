@@ -24,6 +24,7 @@ import { MineroRig }         from '/js/actors/minero_rig.js';
 import { TioRig }            from '/js/actors/tio_rig.js';
 import { GestorAnimaciones } from '/js/actors/animacion.js';
 import { Menu3D }            from '/js/screens/menu_3d.js';
+import { Modos3D }           from '/js/screens/modos_3d.js';
 import { VisorPersonajes }   from '/js/screens/visor_personajes.js';
 import { AudioProcedural }   from '/js/audio/audio_procedural.js';
 
@@ -93,6 +94,8 @@ let _tPisada = 0;
 // ── Fondo 3D del menú y visor de personajes ───────────────────────────────
 /** @type {Menu3D|null} */
 let _menu3d = null;
+/** @type {Modos3D|null} */
+let _modos3d = null;
 /** @type {VisorPersonajes|null} */
 let _visorPersonajes = null;
 
@@ -121,6 +124,69 @@ const PRESETS = {
     alta:  { pixelRatio: 2.0,  sombras: true,  niebla: 0.14 },
 };
 
+const _CARGA_TIPS = [
+    'Ponte auriculares. Juega a oscuras.',
+    'Ofrenda en los altares (E) para apaciguar al Supay.',
+    'Cargar demasiado oro te vuelve lento y ruidoso.',
+    'En celular, arrastra la pantalla para mirar libremente 360°.',
+];
+let _resolverPrimerFrame = null;
+
+function _esMovil() {
+    return !!window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches;
+}
+
+function _cederFrame() {
+    return new Promise(resolve => requestAnimationFrame(() => resolve()));
+}
+
+function _setProgresoCarga(pct, mensaje, tip = null) {
+    const barra = document.getElementById('barra-carga');
+    const msgEl = document.getElementById('carga-mensaje');
+    const pctEl = document.getElementById('carga-porcentaje');
+    const tipEl = document.getElementById('carga-tip');
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    if (barra) barra.style.width = `${clamped}%`;
+    if (msgEl && mensaje) msgEl.textContent = mensaje;
+    if (pctEl) pctEl.textContent = `${clamped}%`;
+    if (tipEl && tip) tipEl.textContent = tip;
+}
+
+let _brasasInicializadas = false;
+function _asegurarBrasasCarga() {
+    if (_brasasInicializadas) return;
+    const cont = document.getElementById('carga-brasas');
+    if (!cont) return;
+    _brasasInicializadas = true;
+    const total = _esMovil() ? 16 : 32;
+    for (let i = 0; i < total; i++) {
+        const b = document.createElement('i');
+        const s = 2 + Math.random() * 3;
+        b.className = 'brasa';
+        b.style.cssText =
+            `left:${Math.random() * 100}%;width:${s}px;height:${s}px;` +
+            `--dx:${(Math.random() - 0.5) * 120}px;` +
+            `--dur:${5 + Math.random() * 6}s;` +
+            `--del:${-Math.random() * 10}s`;
+        cont.appendChild(b);
+    }
+}
+
+function _mostrarOverlayCarga(pct = 0, mensaje = 'Encendiendo las lámparas…', tip = null) {
+    _asegurarBrasasCarga();
+    const el = document.getElementById('pantalla-carga');
+    const btnVolver = document.getElementById('btn-carga-volver');
+    if (btnVolver) btnVolver.style.display = 'none';
+    if (el) el.classList.add('activa');
+    const tipFinal = tip || _CARGA_TIPS[Math.floor(Math.random() * _CARGA_TIPS.length)];
+    _setProgresoCarga(pct, mensaje, tipFinal);
+}
+
+function _ocultarOverlayCarga() {
+    const el = document.getElementById('pantalla-carga');
+    if (el) el.classList.remove('activa');
+}
+
 // ════════════════════════════════════════════════════════════════════════
 // UTILIDADES DE PANTALLA
 // ════════════════════════════════════════════════════════════════════════
@@ -130,9 +196,14 @@ const PRESETS = {
  * Gestiona el fondo 3D del menú: lo inicia al mostrar pantalla-menu
  * y lo pausa cuando se abandona.
  * @param {string} idPantalla
+ * @param {boolean} [mantenerCarga=false]
  */
-function mostrarPantalla(idPantalla) {
+function mostrarPantalla(idPantalla, mantenerCarga = false) {
     document.querySelectorAll('.pantalla').forEach(el => {
+        if (mantenerCarga && el.id === 'pantalla-carga') {
+            el.classList.add('activa');
+            return;
+        }
         el.classList.toggle('activa', el.id === idPantalla);
     });
 
@@ -162,6 +233,21 @@ function mostrarPantalla(idPantalla) {
         if (_visorPersonajes) _visorPersonajes.detener();
     }
 
+    // Fondo 3D de selección de modo: iniciar / detener según pantalla activa
+    if (idPantalla === 'pantalla-modos') {
+        if (!_modos3d) {
+            const canvasM = document.getElementById('canvas-modos');
+            if (canvasM) _modos3d = new Modos3D(canvasM, { calidad: _opciones.preset || 'media' });
+        }
+        const modoSel = document.querySelector('#pantalla-modos .modo-card.seleccionado')?.dataset.modo
+            || document.getElementById('sel-modo')?.value
+            || 'observer';
+        _modos3d?.iniciar();
+        _modos3d?.setModo(modoSel, true);
+    } else {
+        if (_modos3d) _modos3d.detener();
+    }
+
     // Atmósfera de audio según pantalla
     if (idPantalla === 'pantalla-partida') {
         _audio.setEscena('juego');
@@ -180,25 +266,27 @@ function mostrarPantalla(idPantalla) {
 
 async function cargarDatos() {
     mostrarPantalla('pantalla-carga');
-    const msgEl = document.getElementById('carga-mensaje');
+    _mostrarOverlayCarga(12, 'Conectando con el servidor…', _CARGA_TIPS[0]);
     try {
-        if (msgEl) msgEl.textContent = 'Conectando con el servidor…';
         cfg = await net.fetchConfig();
         tickMs = cfg.tick_ms ?? 450;
 
-        if (msgEl) msgEl.textContent = 'Cargando mapa…';
+        _setProgresoCarga(40, 'Cargando mapa del socavón…');
         datosMapa = await net.fetchMapa();
 
-        if (msgEl) msgEl.textContent = 'Cargando cerebros…';
+        _setProgresoCarga(68, 'Cargando cerebros entrenados…');
         brains = await net.fetchBrains();
 
+        _setProgresoCarga(86, 'Preparando expediciones grabadas…');
         replays = await net.fetchReplays().catch(() => []);
 
         _poblarBrains();
         _poblarReplays();
+        _setProgresoCarga(100, '¡Socavón listo!');
+        await _cederFrame();
         mostrarPantalla('pantalla-menu');
     } catch (err) {
-        if (msgEl) msgEl.textContent = `Error al conectar: ${err.message}`;
+        _setProgresoCarga(0, `Error al conectar: ${err.message}`);
         console.error('[main] Error en carga inicial:', err);
     }
 }
@@ -263,13 +351,18 @@ async function _refrescarReplays() {
 function initRenderer() {
     const canvas  = document.getElementById('canvas-juego');
     const preset  = PRESETS[_opciones.preset] || PRESETS.media;
-    const esMovil = window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches;
-    const maxDpr  = esMovil ? Math.min(preset.pixelRatio, 1.5) : preset.pixelRatio;
+    const esMovil = _esMovil();
+    const maxDpr  = esMovil ? Math.min(preset.pixelRatio, 1.2) : preset.pixelRatio;
+    const sombras = esMovil ? (_opciones.preset === 'alta') : preset.sombras;
 
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: _opciones.preset !== 'baja' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxDpr));
-    renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
-    renderer.shadowMap.enabled = preset.sombras;
+    renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: !esMovil && _opciones.preset !== 'baja',
+        powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false);
+    renderer.shadowMap.enabled = sombras;
     renderer.shadowMap.type    = THREE.PCFSoftShadowMap;
     renderer.toneMapping       = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.9;
@@ -282,7 +375,10 @@ function initRenderer() {
  * @param {number} numMineros
  */
 function buildWorld(numMineros) {
-    mina3d = new Mina3D(escena, datosMapa);
+    const esMovil = _esMovil();
+    const ligero  = esMovil || _opciones.preset === 'baja';
+    const sombras = !!renderer?.shadowMap?.enabled;
+    mina3d = new Mina3D(escena, datosMapa, { ligero, sombras });
 
     // Rigs de mineros
     for (let i = 0; i < numMineros; i++) {
@@ -354,65 +450,107 @@ async function startGame(configSesion) {
         tickMs = (modoPartida === 'human' || modoPartida === 'tio') ? 310 : 450;
     }
 
+    // Limpiar restos previos por si se relanza sin pasar por _limpiarPartida
+    if (renderer || escena || mina3d) {
+        if (renderer) renderer.setAnimationLoop(null);
+        _desregistrarTeclasPartida();
+        net.disconnect();
+        _limpiarPartida();
+    }
+
     // En modo duel siempre son 4 mineros
     const numMineros = (modoPartida === 'duel') ? 4 : (configSesion.num_mineros || 1);
 
-    mostrarPantalla('pantalla-partida');
-    // Ceder 1 frame para que el navegador pinte la pantalla antes de compilar la escena 3D
-    await new Promise(resolve => requestAnimationFrame(resolve));
+    // Mostrar pantalla de carga sobre pantalla-partida hasta que TODO esté renderizado y fluido
+    _mostrarOverlayCarga(10, 'Preparando el descenso…');
+    mostrarPantalla('pantalla-partida', true);
+    await _cederFrame();
 
-    // Inicializar gráficos
-    initRenderer();
-    buildWorld(numMineros);
+    try {
+        _setProgresoCarga(24, 'Inicializando motor gráfico…');
+        await _cederFrame();
+        initRenderer();
 
-    // Seleccionar cámara inicial antes de precompilar y arrancar ticks
-    if (gestorCams) {
-        gestorCams.setModoControl(modoPartida === 'human', modoPartida === 'tio');
-        if (modoPartida === 'human') {
-            gestorCams.setCamara(1);
-            gestorCams.setYawInicialFP(Math.PI); // mirar al Sur (+Z) hacia el pasillo abierto desde Bocamina
+        _setProgresoCarga(44, 'Excavando túneles y vetas…');
+        await _cederFrame();
+        buildWorld(numMineros);
+
+        if (gestorCams) {
+            gestorCams.setModoControl(modoPartida === 'human', modoPartida === 'tio');
+            if (modoPartida === 'human') {
+                gestorCams.setCamara(1);
+                gestorCams.setYawInicialFP(Math.PI); // mirar al Sur (+Z) hacia el pasillo abierto desde Bocamina
+            } else if (modoPartida === 'tio') {
+                gestorCams.setCamara('t');
+            } else {
+                gestorCams.setCamara(0);
+            }
+            _setProgresoCarga(64, 'Compilando luces y shaders…');
+            await _cederFrame();
+            await gestorCams.precompilarAsync(_cederFrame);
         }
-        else if (modoPartida === 'tio') gestorCams.setCamara('t');
-        else gestorCams.setCamara(0);
-        gestorCams.precompilar();
+
+        _setProgresoCarga(82, 'Conectando con el socavón…');
+        const promesaPrimerFrame = new Promise(resolve => {
+            _resolverPrimerFrame = resolve;
+            setTimeout(() => {
+                if (_resolverPrimerFrame === resolve) {
+                    _resolverPrimerFrame = null;
+                    resolve();
+                }
+            }, 4000);
+        });
+
+        net.connect(_onFrame, _onClose);
+        await net.waitOpen();
+
+        // Construir dict de brains según modo
+        let brainsDict;
+        if (modoPartida === 'duel') {
+            brainsDict = {
+                cuadrilla_a: configSesion.brain_a ?? '',
+                cuadrilla_b: configSesion.brain_b ?? '',
+            };
+        } else {
+            brainsDict = configSesion.brain_id
+                ? { cuadrilla_a: configSesion.brain_id }
+                : {};
+        }
+
+        net.enviarStart({
+            mode:        modoPartida,
+            num_miners:  numMineros,
+            seed:        configSesion.seed || 42,
+            brains:      brainsDict,
+            tick_ms:     tickMs,
+            speed:       1.0,
+            epsilon:     configSesion.epsilon ?? 0.08,
+            replay_path: configSesion.replay_path || null,
+        });
+
+        _setProgresoCarga(92, 'Sincronizando primer cuadro fluido…');
+        await promesaPrimerFrame;
+
+        _configurarControlesTactiles(numMineros);
+        _registrarTeclasPartida();
+
+        // Iniciar bucle de render y calentar 8 frames estables antes de revelar la mina
+        tiempoAnterior = performance.now();
+        renderer.setAnimationLoop(_renderLoop);
+        for (let f = 0; f < 8; f++) {
+            await _cederFrame();
+        }
+
+        _setProgresoCarga(100, '¡Socavón listo!');
+        await new Promise(resolve => setTimeout(resolve, 120));
+        _ocultarOverlayCarga();
+    } catch (err) {
+        _resolverPrimerFrame = null;
+        _setProgresoCarga(0, `Error al iniciar la partida: ${err.message}`);
+        const btnVolver = document.getElementById('btn-carga-volver');
+        if (btnVolver) btnVolver.style.display = 'inline-block';
+        console.error('[main] Error en startGame:', err);
     }
-
-    // Conectar WS y arrancar partida
-    net.connect(_onFrame, _onClose);
-    await net.waitOpen();
-
-    // Construir dict de brains según modo
-    let brainsDict;
-    if (modoPartida === 'duel') {
-        brainsDict = {
-            cuadrilla_a: configSesion.brain_a ?? '',
-            cuadrilla_b: configSesion.brain_b ?? '',
-        };
-    } else {
-        brainsDict = configSesion.brain_id
-            ? { cuadrilla_a: configSesion.brain_id }
-            : {};
-    }
-
-    net.enviarStart({
-        mode:        modoPartida,
-        num_miners:  numMineros,
-        seed:        configSesion.seed || 42,
-        brains:      brainsDict,
-        tick_ms:     tickMs,
-        speed:       1.0,
-        epsilon:     configSesion.epsilon ?? 0.08,
-        replay_path: configSesion.replay_path || null,
-    });
-
-    _configurarControlesTactiles(numMineros);
-
-    // Registrar controles de teclado
-    _registrarTeclasPartida();
-
-    // Iniciar bucle de render
-    tiempoAnterior = performance.now();
-    renderer.setAnimationLoop(_renderLoop);
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -457,6 +595,11 @@ function _normalizarFrame(frame) {
 function _onFrame(frame) {
     _normalizarFrame(frame);
     ultimoFrame = frame;
+    if (_resolverPrimerFrame) {
+        const res = _resolverPrimerFrame;
+        _resolverPrimerFrame = null;
+        res();
+    }
 
     // Actualizar actores con la duración del tick
     if (frame.mineros) {
@@ -978,6 +1121,7 @@ function _registrarTeclasPartida() {
 function _desregistrarTeclasPartida() {
     _teclasDirActivas.length = 0;
     _colaPasos.length = 0;
+    document.querySelectorAll('#tactil-dpad .btn-dir.presionado').forEach(b => b.classList.remove('presionado'));
     if (_listenerTeclas) {
         window.removeEventListener('keydown', _listenerTeclas);
         _listenerTeclas = null;
@@ -1084,10 +1228,24 @@ function _registrarControlesTactiles() {
     }
 
     document.querySelectorAll('#tactil-dpad .btn-dir').forEach(btn => {
-        btn.addEventListener('click', () => {
+        const dir = btn.dataset.dir;
+        const _soltar = () => {
+            btn.classList.remove('presionado');
+            const idx = _teclasDirActivas.indexOf(dir);
+            if (idx !== -1) _teclasDirActivas.splice(idx, 1);
+        };
+        btn.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
             if (!gestorCams || (modoPartida !== 'human' && modoPartida !== 'tio')) return;
-            _solicitarPaso(btn.dataset.dir);
+            btn.classList.add('presionado');
+            if (!_teclasDirActivas.includes(dir)) _teclasDirActivas.push(dir);
+            _solicitarPaso(dir);
+            try { btn.setPointerCapture?.(e.pointerId); } catch (_) {}
         });
+        btn.addEventListener('pointerup', _soltar);
+        btn.addEventListener('pointercancel', _soltar);
+        btn.addEventListener('lostpointercapture', _soltar);
+        btn.addEventListener('contextmenu', (e) => e.preventDefault());
     });
 
     document.querySelectorAll('#tactil-acciones .btn-act').forEach(btn => {
@@ -1331,14 +1489,27 @@ function _inicializarMenu() {
     };
 
     document.querySelectorAll('.modo-card').forEach(card => {
+        card.addEventListener('mouseenter', () => {
+            _modos3d?.setModo(card.dataset.modo);
+        });
         card.addEventListener('click', () => {
             document.querySelectorAll('.modo-card').forEach(c => c.classList.remove('seleccionado'));
             card.classList.add('seleccionado');
             const selModo = document.getElementById('sel-modo');
             if (selModo) selModo.value = card.dataset.modo;
             _actualizarUIModo(card.dataset.modo);
+            _modos3d?.setModo(card.dataset.modo);
         });
     });
+    const modosGridEl = document.querySelector('#pantalla-modos .modos-grid');
+    if (modosGridEl) {
+        modosGridEl.addEventListener('mouseleave', () => {
+            const modoSel = document.querySelector('#pantalla-modos .modo-card.seleccionado')?.dataset.modo
+                || document.getElementById('sel-modo')?.value
+                || 'observer';
+            _modos3d?.setModo(modoSel);
+        });
+    }
     // Sincronizar en sentido inverso: cambio en <select> → resalta card
     const selModoEl = document.getElementById('sel-modo');
     if (selModoEl) {
@@ -1347,6 +1518,7 @@ function _inicializarMenu() {
                 c.classList.toggle('seleccionado', c.dataset.modo === selModoEl.value);
             });
             _actualizarUIModo(selModoEl.value);
+            _modos3d?.setModo(selModoEl.value);
         });
     }
 
@@ -1485,6 +1657,23 @@ function _val(id) {
  * presets de calidad, sacudida, parpadeo, viñeta y tick.
  */
 function _inicializarOpciones() {
+    // En celular, usar calidad ligera ("baja") por defecto para carga rápida y fluidez
+    if (_esMovil()) {
+        _opciones.preset = 'baja';
+        document.querySelectorAll('.btn-preset').forEach(b => {
+            b.classList.toggle('activo', b.dataset.preset === 'baja');
+        });
+    }
+
+    _on('btn-carga-volver', 'click', () => {
+        if (renderer) renderer.setAnimationLoop(null);
+        _desregistrarTeclasPartida();
+        net.disconnect();
+        _limpiarPartida();
+        _ocultarOverlayCarga();
+        mostrarPantalla('pantalla-modos');
+    });
+
     // ── Presets de calidad ───────────────────────────────────────────────
     document.querySelectorAll('.btn-preset').forEach(btn => {
         btn.addEventListener('click', () => {

@@ -17,4 +17,5 @@
 \addvspace {10\p@ }
 \contentsline {table}{\numberline {9.1}{\ignorespaces Métricas finales consolidadas en los últimos 500 episodios (datos reales de \texttt {bitacora/runs/}).}}{26}{table.9.1}%
 \contentsline {table}{\numberline {9.2}{\ignorespaces Resultados del lote experimental \texttt {q\_vs\_sarsa} (\texttt {20261128T133929}).}}{29}{table.9.2}%
+\contentsline {table}{\numberline {9.3}{\ignorespaces Tiempos reales de entrenamiento registrados en \texttt {bitacora/runs/}.}}{30}{table.9.3}%
 \addvspace {10\p@ }

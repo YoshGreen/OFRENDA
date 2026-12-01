@@ -34,14 +34,15 @@ export class VisorPersonajes {
         this._tJump      = 0;
 
         // Renderer
-        this._renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-        this._renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        const esMovil = !!window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches;
+        this._renderer = new THREE.WebGLRenderer({ canvas, antialias: !esMovil, powerPreference: 'high-performance' });
+        this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, esMovil ? 1.15 : 2));
         this._renderer.setSize(
             canvas.clientWidth || window.innerWidth,
             canvas.clientHeight || window.innerHeight,
             false
         );
-        this._renderer.shadowMap.enabled = true;
+        this._renderer.shadowMap.enabled = !esMovil;
         this._renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this._renderer.toneMappingExposure = 1.05;

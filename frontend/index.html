@@ -17,15 +17,46 @@
   </script>
 </head>
 <body>
-  <!-- Pantalla de carga -->
-  <div id="pantalla-carga" class="pantalla activa">
-    <div class="carga-contenido">
-      <h1 class="titulo-juego">OFRENDA<br><span>El Socavón del Supay</span></h1>
-      <div class="barra-carga-wrap">
-        <div id="barra-carga" class="barra-carga"></div>
-      </div>
-      <p id="carga-mensaje">Cargando…</p>
+  <!-- Pantalla de carga (Silueta del Supay 100% procedural) -->
+  <div id="pantalla-carga" class="pantalla activa" aria-live="polite">
+    <div id="carga-brasas" aria-hidden="true"></div>
+
+    <svg class="supay" viewBox="580 95 1055 1465" role="img" aria-label="Silueta del Supay">
+      <path class="cuerpo" d="
+        M785,105 C760,210 765,300 800,360 C830,400 865,420 900,435
+        C960,385 1030,365 1110,365 C1190,365 1260,385 1315,435
+        C1400,390 1450,300 1440,215 C1440,170 1435,140 1430,105
+        C1500,175 1530,260 1515,350 C1495,450 1450,520 1405,570
+        C1420,630 1415,700 1408,730 C1450,690 1550,650 1630,630
+        C1600,690 1580,740 1540,800 C1500,860 1470,870 1450,920 C1430,960 1400,975 1380,962
+        C1365,1010 1375,1090 1415,1150 C1390,1150 1375,1130 1366,1128
+        C1385,1170 1385,1215 1378,1235 C1370,1210 1360,1195 1345,1190
+        C1360,1240 1345,1295 1320,1335 C1325,1305 1315,1285 1302,1280
+        C1295,1360 1270,1400 1250,1418 C1255,1385 1250,1370 1243,1360
+        C1225,1430 1200,1460 1180,1482 C1190,1455 1185,1430 1177,1420
+        C1160,1500 1140,1525 1108,1550
+        C1075,1525 1055,1500 1037,1420 C1030,1430 1025,1455 1033,1482
+        C1013,1460 988,1430 970,1360 C962,1370 957,1385 962,1418
+        C942,1400 917,1360 910,1280 C897,1285 887,1305 892,1335
+        C867,1295 852,1240 867,1190 C852,1195 842,1210 835,1235
+        C828,1215 828,1170 847,1128 C838,1130 823,1150 797,1150
+        C837,1090 847,1010 833,962 C813,975 783,960 763,920
+        C743,870 713,860 673,800 C633,740 613,690 585,630
+        C665,650 765,690 805,730 C798,700 793,630 810,570
+        C735,500 695,420 695,330 C695,240 735,160 785,105 Z"/>
+      <path class="ojo" d="M900,748 L1040,832 C1000,852 960,852 935,835 C910,815 898,785 900,748 Z"/>
+      <path class="ojo" d="M1313,748 L1172,832 C1212,852 1252,852 1277,835 C1302,815 1315,785 1313,748 Z"/>
+    </svg>
+
+    <h1 class="titulo"><b>OFRENDA</b><span>El Socavón del Supay</span></h1>
+
+    <div class="barra-carga-wrap"><div id="barra-carga" class="barra-carga"></div></div>
+    <div class="carga-meta">
+      <p id="carga-mensaje">Encendiendo las lámparas…</p>
+      <span id="carga-porcentaje">0%</span>
     </div>
+    <p id="carga-tip" class="consejo">Ponte auriculares. Juega a oscuras.</p>
+    <button type="button" class="btn-menu carga-reintentar" id="btn-carga-volver" style="display:none">← Volver al menú</button>
   </div>
 
   <!-- Menú principal -->
@@ -100,13 +131,28 @@
 
       <!-- Cruceta de movimiento + acciones (solo en modo Humano o Supay) -->
       <div id="tactil-juego" style="display:none">
-        <div id="tactil-dpad">
-          <button type="button" class="btn-tactil btn-dir" data-dir="w" aria-label="Adelante">▲</button>
-          <div class="dpad-fila">
-            <button type="button" class="btn-tactil btn-dir" data-dir="a" aria-label="Izquierda">◄</button>
-            <button type="button" class="btn-tactil btn-dir" data-dir="s" aria-label="Atrás">▼</button>
-            <button type="button" class="btn-tactil btn-dir" data-dir="d" aria-label="Derecha">►</button>
-          </div>
+        <!-- Cruceta unificada de movimiento (estilo D-pad clásico) -->
+        <div id="tactil-dpad" role="group" aria-label="Cruceta de movimiento">
+          <svg class="dpad-fondo" viewBox="0 0 160 160" aria-hidden="true">
+            <path d="M58 10 C58 5 62 2 67 2 L93 2 C98 2 102 5 102 10 L102 58 L150 58 C155 58 158 62 158 67 L158 93 C158 98 155 102 150 102 L102 102 L102 150 C102 155 98 158 93 158 L67 158 C62 158 58 155 58 150 L58 102 L10 102 C5 102 2 98 2 93 L2 67 C2 62 5 58 10 58 L58 58 Z"
+                  fill="rgba(232, 236, 242, 0.86)"
+                  stroke="#17171a"
+                  stroke-width="3.6"
+                  stroke-linejoin="round"/>
+            <circle cx="80" cy="80" r="15" fill="rgba(205, 211, 220, 0.45)" stroke="rgba(90, 95, 105, 0.65)" stroke-width="1.8"/>
+          </svg>
+          <button type="button" class="btn-dir dpad-arriba" data-dir="w" aria-label="Adelante">
+            <svg viewBox="0 0 24 24" class="dpad-flecha"><polygon points="12,5 20,18 4,18"/></svg>
+          </button>
+          <button type="button" class="btn-dir dpad-izquierda" data-dir="a" aria-label="Izquierda">
+            <svg viewBox="0 0 24 24" class="dpad-flecha"><polygon points="5,12 18,4 18,20"/></svg>
+          </button>
+          <button type="button" class="btn-dir dpad-derecha" data-dir="d" aria-label="Derecha">
+            <svg viewBox="0 0 24 24" class="dpad-flecha"><polygon points="19,12 6,4 6,20"/></svg>
+          </button>
+          <button type="button" class="btn-dir dpad-abajo" data-dir="s" aria-label="Atrás">
+            <svg viewBox="0 0 24 24" class="dpad-flecha"><polygon points="12,19 20,6 4,6"/></svg>
+          </button>
         </div>
         <div id="tactil-acciones">
           <!-- Acciones Minero Humano -->
@@ -243,6 +289,7 @@
 
   <!-- Pantalla de selección de modo -->
   <div id="pantalla-modos" class="pantalla">
+    <canvas id="canvas-modos"></canvas>
     <div class="modos-panel">
       <h2>Selecciona el Modo</h2>
       <div class="modos-grid">
@@ -332,7 +379,7 @@
         <section>
           <h3>🖥 Calidad gráfica</h3>
           <div class="preset-grid">
-            <button class="btn-preset" data-preset="baja">Baja<br><small>Integrada / laptop</small></button>
+            <button class="btn-preset" data-preset="baja">Baja<br><small>Celular / integrada</small></button>
             <button class="btn-preset activo" data-preset="media">Media<br><small>Recomendado</small></button>
             <button class="btn-preset" data-preset="alta">Alta<br><small>GPU dedicada</small></button>
           </div>

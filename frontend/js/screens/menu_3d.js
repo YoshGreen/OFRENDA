@@ -74,8 +74,9 @@ export class Menu3D {
         this._tGoteo     = 2 + Math.random() * 3;
         this._disposables = [];
 
-        this._renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
-        this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        const esMovil = !!window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches;
+        this._renderer = new THREE.WebGLRenderer({ canvas, antialias: !esMovil, alpha: false, powerPreference: 'high-performance' });
+        this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, esMovil ? 1.1 : 1.5));
         this._renderer.setSize(
             canvas.clientWidth || window.innerWidth,
             canvas.clientHeight || window.innerHeight,

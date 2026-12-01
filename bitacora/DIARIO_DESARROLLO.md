@@ -667,3 +667,42 @@ Mantener rango=0 en _mas_cercano para preservar estacionariedad del entrenamient
 Confirmar con el usuario si subimos a GitHub o entrenamos sarsa_maestro_v4 con rango=0.
 
 ---
+
+## [2026-11-30 20:56] Fase 9 — Integrado fondo 3D animado Modos3D en pantalla-modos
+
+**Hecho:**
+Copiado ideas/DISENO/modos_3d.js a frontend/js/screens/modos_3d.js e integrado en index.html (#canvas-modos), styles.css (z-index y panel translúcido manteniendo layout responsivo) y main.js (iniciar/detener en mostrarPantalla y transiciones al hacer hover/click/change en los 5 modos). Verificado en navegador recorriendo los 5 modos, volver e iniciar expedicion con 0 errores JS.
+
+**Decisiones registradas:**
+Se integra el ciclo iniciar/detener dentro de mostrarPantalla() de main.js en lugar de usar MutationObserver para mantener consistencia con Menu3D y VisorPersonajes.
+
+**Pendiente:**
+Ninguno.
+
+---
+
+## [2026-11-30 23:27] Fase 9 — Pantalla de carga del Supay, cruceta unificada y optimizacion movil
+
+**Hecho:**
+Mejorado #pantalla-carga con emblema SVG animado del Supay, chispas, barra con porcentaje, tips y espera asincrona hasta compilar shaders y recibir el primer frame en startGame(). Optimizado mina_3d.js (eliminado crearMapasPBR muerto, cache de textura procedural, geometria ligera y materiales compartidos en vetas) y presets por defecto en celular (baja sin sombras/antialias, DPR acotado). Reemplazado D-pad por cruceta SVG unificada con pulsacion continua. Verificado en navegador (0 errores) y pytest rapido (77 passed).
+
+**Decisiones registradas:**
+Activar modo ligero automatico en dispositivos tactiles (hover: none and pointer: coarse) y precompilar shaders de forma asincrona por frames bajo la pantalla de carga.
+
+**Pendiente:**
+Probar cruceta y fluidez en telefono fisico desde el enlace de Render; subir cambios a GitHub cuando el usuario confirme.
+
+---
+
+## [2026-11-30 23:49] Fase 9 — Pantalla de carga Supay oficial y eliminacion de tirones iniciales
+
+**Hecho:**
+Integrada la pantalla de carga con silueta SVG del Supay y brasas ascendentes (#pantalla-carga en index.html y styles.css). Eliminados tirones iniciales mediante pre-render cenital en cameras.js (_pasoCompileTioYOrbit) para subir todas las mallas/texturas a VRAM, 8 frames de calentamiento antes de ocultar la carga en main.js y reduccion de PointLights de carburo en modo ligero (mina_3d.js). Verificado en navegador (0 errores) y pytest (77 passed).
+
+**Decisiones registradas:**
+Pre-renderizar la escena completa desde _cam0 durante la pantalla de carga y esperar 8 frames de estabilizacion antes de revelar la partida.
+
+**Pendiente:**
+Subir a GitHub y probar en telefono fisico desde Render.
+
+---

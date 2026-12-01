@@ -813,6 +813,29 @@ En el lote comparativo \texttt{20261128T133929\_q\_vs\_sarsa} ejecutado mediante
 	\end{tabularx}
 \end{table}
 
+\section{Tiempos Reales de Entrenamiento y Corridas de 10.000 Episodios}
+Durante el desarrollo se ejecutaron entrenamientos prolongados tanto de $5.000$ como de $10.000$ episodios (incluyendo configuraciones multi-minero con 3 agentes simultáneos). La siguiente tabla documenta el \textbf{tiempo verdadero de cómputo} medido directamente desde los registros \texttt{metrics\_episodes.csv} (suma de \texttt{wall\_ms} por episodio) y el tiempo total de reloj incluyendo las evaluaciones periódicas:
+
+\begin{table}[H]
+	\centering
+	\small
+	\caption{Tiempos reales de entrenamiento registrados en \texttt{bitacora/runs/}.}
+	\begin{tabularx}{\textwidth}{@{}X c c c c@{}}
+		\toprule
+		\textbf{Corrida (\texttt{run\_id})} & \textbf{Episodios} & \textbf{Algoritmo / $\alpha$} & \textbf{Tiempo Episodios} & \textbf{Tiempo Total} \\
+		\midrule
+		\texttt{20261127T165545\_q\_learning\_g095\_a01\_s42} & 5.000 & Q-Learning ($0.10$) & $3.342,6\text{ s}$ ($\approx 56\text{ m}$) & $6.347,9\text{ s}$ ($\approx 1\text{ h }45\text{ m}$) \\
+		\texttt{20261127T184158\_sarsa\_g095\_a01\_s7} & 5.000 & SARSA ($0.10$) & $6.187,0\text{ s}$ ($\approx 1\text{ h }43\text{ m}$) & $9.959,1\text{ s}$ ($\approx 2\text{ h }46\text{ m}$) \\
+		\texttt{20261128T183332\_sarsa\_g095\_a02\_s7} & 5.000 & SARSA ($0.20$) & $8.268,2\text{ s}$ ($\approx 2\text{ h }18\text{ m}$) & $9.417,1\text{ s}$ ($\approx 2\text{ h }37\text{ m}$) \\
+		\texttt{20261129T190019\_q\_learning\_g095\_a02\_s42} & 5.000 & Q-Learning ($0.20$) & $12.048,4\text{ s}$ ($\approx 3\text{ h }21\text{ m}$) & --- \\
+		\texttt{20261129T175516\_sarsa\_g095\_a02\_s7} & 10.000 & SARSA ($0.20$) & $21.722,7\text{ s}$ ($\approx 6\text{ h }02\text{ m}$) & --- \\
+		\texttt{20261129T175504\_q\_learning\_g095\_a015\_s42} & 10.000 & Q-Learning ($0.15$) & $25.104,7\text{ s}$ ($\approx 6\text{ h }58\text{ m}$) & --- \\
+		\bottomrule
+	\end{tabularx}
+\end{table}
+
+Como se aprecia, las corridas de $10.000$ episodios con cuadrilla completa (3 mineros) demandaron entre \textbf{6 horas y 7 horas} de cómputo continuo cada una, lo que explica la necesidad de ejecutar el entrenamiento de forma \textit{headless} por CLI y persistir los modelos entrenados en \texttt{backend/models/} para su uso inmediato en el navegador.
+
 Finalmente, la calidad técnica del software se respalda con la ejecución completa de la suite de pruebas automatizadas (\texttt{pytest -v}), obteniendo \textbf{87/87 pruebas aprobadas} en todas las capas del backend y validación sintáctica limpia de todos los módulos JavaScript con \texttt{node --check}.
 
 % ==============================================================================

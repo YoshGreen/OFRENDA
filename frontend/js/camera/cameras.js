@@ -278,19 +278,46 @@ export class GestorCamaras {
      * partida, cambiar de cámara o disparar el jump scare de captura.
      */
     precompilar() {
+        const ctx = this._iniciarPrecompilacion();
+        if (!ctx) return;
+        this._pasoCompileFP();
+        this._pasoCompileCaptura();
+        this._pasoCompileTioYOrbit();
+        this._finalizarPrecompilacion(ctx);
+    }
+
+    /**
+     * Versión asíncrona de precompilar(): cede un frame entre pasadas para que
+     * la pantalla de carga siga animándose sin congelarse en celulares.
+     * @param {() => Promise<void>} cederFrame
+     */
+    async precompilarAsync(cederFrame) {
+        const ctx = this._iniciarPrecompilacion();
+        if (!ctx) return;
+        this._pasoCompileFP();
+        if (cederFrame) await cederFrame();
+        this._pasoCompileCaptura();
+        if (cederFrame) await cederFrame();
+        this._pasoCompileTioYOrbit();
+        if (cederFrame) await cederFrame();
+        this._finalizarPrecompilacion(ctx);
+    }
+
+    _iniciarPrecompilacion() {
         const renderer = this._renderer;
         const escena = this._escena;
-        if (!renderer || !escena) return;
+        if (!renderer || !escena) return null;
 
-        // Guardar estado actual
-        const camPrevia = this._camActual;
-        const idPrevio = this._idActual;
-        const lintVisPrev = this._linternaFP.grupo.visible;
-        const lintParentPrev = this._linternaFP.grupo.parent;
-        const luzTioIntPrev = this._luzVisionTio.intensity;
-        const tioGrupoVisPrev = this._tio?._grupo?.visible ?? true;
-        const tioModVisPrev = this._tio?._modelo?.visible ?? true;
-        const minerosVisPrev = this._mineros.map(m => m?._grupo?.visible ?? true);
+        const ctx = {
+            camPrevia: this._camActual,
+            idPrevio: this._idActual,
+            lintVisPrev: this._linternaFP.grupo.visible,
+            lintParentPrev: this._linternaFP.grupo.parent,
+            luzTioIntPrev: this._luzVisionTio.intensity,
+            tioGrupoVisPrev: this._tio?._grupo?.visible ?? true,
+            tioModVisPrev: this._tio?._modelo?.visible ?? true,
+            minerosVisPrev: this._mineros.map(m => m?._grupo?.visible ?? true),
+        };
 
         // Asegurar actores visibles para compilar sus materiales y luces
         if (this._tio?._grupo) this._tio._grupo.visible = true;
@@ -299,17 +326,19 @@ export class GestorCamaras {
             if (m?._grupo) m._grupo.visible = true;
             if (m?.setVistaPrimeraPersona) m.setVistaPrimeraPersona(false);
         });
+        return ctx;
+    }
 
-        // 1) Combinación con linterna FP encendida (SpotLight + sombra)
-        if (this._camsFP[0]) {
-            this._camsFP[0].add(this._linternaFP.grupo);
-            this._linternaFP.grupo.visible = true;
-            this._luzVisionTio.intensity = 0;
-            this._mina3d.setNieblaFP();
-            renderer.compile(escena, this._camsFP[0]);
-        }
+    _pasoCompileFP() {
+        if (!this._camsFP[0]) return;
+        this._camsFP[0].add(this._linternaFP.grupo);
+        this._linternaFP.grupo.visible = true;
+        this._luzVisionTio.intensity = 0;
+        this._mina3d.setNieblaFP();
+        this._renderer.compile(this._escena, this._camsFP[0]);
+    }
 
-        // 2) Combinación de jump scare de captura (sin linterna FP, niebla Tío)
+    _pasoCompileCaptura() {
         this._linternaFP.grupo.visible = false;
         this._luzVisionTio.intensity = 0;
         this._mina3d.setNieblaTioFP();
@@ -321,35 +350,39 @@ export class GestorCamaras {
             );
             this._camCaptura.lookAt(this._tio._grupo.position.x, 1.8, this._tio._grupo.position.z);
         }
-        renderer.compile(escena, this._camCaptura);
+        this._renderer.compile(this._escena, this._camCaptura);
+    }
 
-        // 3) Combinación cámara Tío FP (con luz de visión) y cámara orbital
+    _pasoCompileTioYOrbit() {
         this._luzVisionTio.intensity = 1.15;
-        renderer.compile(escena, this._camTio);
+        this._renderer.compile(this._escena, this._camTio);
 
         this._luzVisionTio.intensity = 0;
         this._mina3d.setNieblaOrbit();
-        renderer.compile(escena, this._cam0);
+        this._renderer.compile(this._escena, this._cam0);
+        // Renderizar una vez desde vista cenital para subir todas las texturas y mallas del mapa a VRAM
+        this._renderer.render(this._escena, this._cam0);
+    }
 
-        // 4) Restaurar estado exacto y hacer 1 render warm-up para subir texturas a VRAM
-        if (lintParentPrev) lintParentPrev.add(this._linternaFP.grupo);
-        this._linternaFP.grupo.visible = lintVisPrev;
-        this._luzVisionTio.intensity = luzTioIntPrev;
-        if (this._tio?._grupo) this._tio._grupo.visible = tioGrupoVisPrev;
-        if (this._tio?.setVistaPrimeraPersona) this._tio.setVistaPrimeraPersona(!tioModVisPrev);
+    _finalizarPrecompilacion(ctx) {
+        if (ctx.lintParentPrev) ctx.lintParentPrev.add(this._linternaFP.grupo);
+        this._linternaFP.grupo.visible = ctx.lintVisPrev;
+        this._luzVisionTio.intensity = ctx.luzTioIntPrev;
+        if (this._tio?._grupo) this._tio._grupo.visible = ctx.tioGrupoVisPrev;
+        if (this._tio?.setVistaPrimeraPersona) this._tio.setVistaPrimeraPersona(!ctx.tioModVisPrev);
         this._mineros.forEach((m, i) => {
-            if (m?._grupo) m._grupo.visible = minerosVisPrev[i];
+            if (m?._grupo) m._grupo.visible = ctx.minerosVisPrev[i];
             if (m?.setVistaPrimeraPersona) {
-                m.setVistaPrimeraPersona(typeof idPrevio === 'number' && idPrevio === i + 1);
+                m.setVistaPrimeraPersona(typeof ctx.idPrevio === 'number' && ctx.idPrevio === i + 1);
             }
         });
-        this._idActual = idPrevio;
-        this._camActual = camPrevia;
-        if (idPrevio === 0) this._mina3d.setNieblaOrbit();
-        else if (idPrevio === 't') this._mina3d.setNieblaTioFP();
+        this._idActual = ctx.idPrevio;
+        this._camActual = ctx.camPrevia;
+        if (ctx.idPrevio === 0) this._mina3d.setNieblaOrbit();
+        else if (ctx.idPrevio === 't') this._mina3d.setNieblaTioFP();
         else this._mina3d.setNieblaFP();
 
-        renderer.render(escena, this._camActual);
+        this._renderer.render(this._escena, this._camActual);
     }
 
     // ────────────────────────────────────────────────────────────────────
