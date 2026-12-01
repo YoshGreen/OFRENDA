@@ -923,25 +923,34 @@ export class AudioProcedural {
     // ══════════════════════════════════════════════════════════════════════
 
     _precargarAudios() {
-        const nombres = [
-            'caverna1', 'caverna2', 'caverna3', 'caverna4', 'caverna5', 'jumpscare', 'victoria'
+        // Decodificar los MP3 de forma escalonada en segundo plano para no congelar
+        // la entrada a partida ni causar stuttering en el hilo principal.
+        const cola = [
+            'caverna1', 'jumpscare', 'victoria', 'caverna2', 'caverna3', 'caverna4', 'caverna5'
         ];
-        nombres.forEach(async (nombre) => {
-            try {
-                const resp = await fetch(`/assets/audio/${nombre}.mp3`);
-                if (!resp.ok) return;
-                const ab = await resp.arrayBuffer();
-                if (!this._ctx) return;
-                const buf = await this._ctx.decodeAudioData(ab);
-                this._buffers.set(nombre, buf);
-                // Si caverna1 termina de cargar estando ya en partida, arrancarlo
-                if (nombre === 'caverna1' && this._escena === 'juego' && !this._caverna1Src) {
-                    this._iniciarCaverna1();
+        const cargarSiguiente = async (idx) => {
+            if (idx >= cola.length || !this._ctx) return;
+            const nombre = cola[idx];
+            if (!this._buffers.has(nombre)) {
+                try {
+                    const resp = await fetch(`/assets/audio/${nombre}.mp3`);
+                    if (resp.ok && this._ctx) {
+                        const ab = await resp.arrayBuffer();
+                        if (this._ctx) {
+                            const buf = await this._ctx.decodeAudioData(ab);
+                            this._buffers.set(nombre, buf);
+                            if (nombre === 'caverna1' && this._escena === 'juego' && !this._caverna1Src) {
+                                this._iniciarCaverna1();
+                            }
+                        }
+                    }
+                } catch (_) {
+                    // Silencioso: si falta algún archivo, se mantiene el respaldo procedural
                 }
-            } catch (_) {
-                // Silencioso: si falta algún archivo, se mantiene el respaldo procedural
             }
-        });
+            setTimeout(() => cargarSiguiente(idx + 1), 350);
+        };
+        setTimeout(() => cargarSiguiente(0), 1600);
     }
 
     _reproducirBuffer(nombre, vol = 0.8, destino = null, reverbMix = 0) {

@@ -59,6 +59,16 @@ _BITACORA_DIR = _ROOT / "bitacora"
 app = FastAPI(title="El Tío de la Mina", version="0.3.0")
 
 
+@app.middleware("http")
+async def _no_cache_frontend(request: Any, call_next: Any) -> Any:
+    """Evita que el navegador mezcle módulos JS/CSS antiguos tras actualizaciones."""
+    resp = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.endswith((".html", ".js", ".css")):
+        resp.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return resp
+
+
 # ---------------------------------------------------------------------------
 # Helpers de serialización del mapa
 # ---------------------------------------------------------------------------
@@ -266,15 +276,43 @@ async def ws_game(ws: WebSocket) -> None:
 
     sesion: GameSession | None = None
     tarea_sesion: asyncio.Task | None = None
+    recv_task: asyncio.Task | None = None
+    q_task: asyncio.Task | None = None
 
     try:
         while True:
-            try:
-                raw = await asyncio.wait_for(ws.receive_text(), timeout=0.1)
-            except asyncio.TimeoutError:
-                raw = None
-            except WebSocketDisconnect:
-                break
+            if recv_task is None:
+                recv_task = asyncio.create_task(ws.receive_text())
+            if sesion is not None and q_task is None:
+                q_task = asyncio.create_task(sesion.frame_queue.get())
+
+            esperar = {recv_task}
+            if q_task is not None:
+                esperar.add(q_task)
+
+            done_tasks, _ = await asyncio.wait(
+                esperar,
+                timeout=0.1 if sesion is not None else None,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+
+            # 1) Enviar frames disponibles inmediatamente (0 ms de espera artificial)
+            if q_task is not None and q_task in done_tasks:
+                frame = q_task.result()
+                q_task = None
+                await ws.send_text(json.dumps(frame))
+                while sesion and not sesion.frame_queue.empty():
+                    await ws.send_text(json.dumps(sesion.frame_queue.get_nowait()))
+
+            # 2) Procesar mensaje entrante del cliente si llegó
+            raw = None
+            if recv_task in done_tasks:
+                try:
+                    raw = recv_task.result()
+                except WebSocketDisconnect:
+                    recv_task = None
+                    break
+                recv_task = None
 
             if raw:
                 try:
@@ -285,6 +323,14 @@ async def ws_game(ws: WebSocket) -> None:
                 cmd = msg.get("cmd", "")
 
                 if cmd == "start":
+                    if q_task is not None and not q_task.done():
+                        q_task.cancel()
+                        try:
+                            await q_task
+                        except asyncio.CancelledError:
+                            pass
+                    q_task = None
+
                     # Cancelar sesión previa si existía
                     if tarea_sesion and not tarea_sesion.done():
                         if sesion:
@@ -331,24 +377,22 @@ async def ws_game(ws: WebSocket) -> None:
                         sesion.detener()
                     break
 
-            # Enviar todos los frames pendientes al cliente
-            if sesion:
-                while not sesion.frame_queue.empty():
-                    try:
-                        frame = sesion.frame_queue.get_nowait()
-                        await ws.send_text(json.dumps(frame))
-                    except asyncio.QueueEmpty:
-                        break
-
-                # Si la sesión terminó, enviar el último frame y cerrar
-                if sesion._terminado and sesion.frame_queue.empty():
-                    break
+            # Si la sesión terminó y no quedan frames pendientes, cerrar
+            if sesion and sesion._terminado and sesion.frame_queue.empty():
+                break
 
     except WebSocketDisconnect:
         log.info("WS desconectado: %s", ws.client)
     except Exception as exc:
         log.error("Error en WS: %s", exc, exc_info=True)
     finally:
+        for t in (recv_task, q_task):
+            if t is not None and not t.done():
+                t.cancel()
+                try:
+                    await t
+                except (asyncio.CancelledError, WebSocketDisconnect):
+                    pass
         if sesion:
             sesion.detener()
         if tarea_sesion and not tarea_sesion.done():

@@ -706,3 +706,16 @@ Pre-renderizar la escena completa desde _cam0 durante la pantalla de carga y esp
 Subir a GitHub y probar en telefono fisico desde Render.
 
 ---
+
+## [2026-12-01 01:03] Fase 9 — Eliminacion de stuttering y congelamientos en tiempo de ejecucion
+
+**Hecho:**
+Eliminadas las recompilaciones de shaders en tiempo real modulando intensity=0 en MineroRig, LinternaFP y TioRig sin cambiar light.visible. Escalonada la decodificacion de MP3 en audio_procedural.js para evitar picos de CPU. Liberados los contextos WebGL de escenas de fondo al iniciar partida y tras limpiar partida. Optimizado backend (cache _CACHE_Q en game_session.py, envio WS inmediato sin espera de 100ms y Cache-Control no-cache para JS/CSS/HTML en server.py). Verificado en navegador con cambio de camaras, linterna y reingreso de nivel (0 errores) y pytest (77 passed).
+
+**Decisiones registradas:**
+Mantener todas las SpotLight y PointLight con visible=true permanente durante la partida y liberar contextos WebGL inactivos entre pantallas.
+
+**Pendiente:**
+Subir a GitHub para actualizar Render.
+
+---

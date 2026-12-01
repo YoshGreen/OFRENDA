@@ -37,33 +37,40 @@ const BALANCEO_MUSLO    = [34, 28, 22, 18].map(g => THREE.MathUtils.degToRad(g))
 const LINTERNA_RANGO  = 14.0;
 const LINTERNA_ANGULO = Math.PI / 5;
 
-/** Genera textura procedural de tela/goma gastada con manchas de tierra. */
+const _CACHE_CANVAS_MINERO = new Map();
+
+/** Genera textura procedural de tela/goma gastada con manchas de tierra (con caché). */
 function crearTexturaDesgaste(baseHex, suciedadHex, intensidad = 0.35, size = 128) {
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = size;
-    const ctx = cv.getContext('2d');
-    ctx.fillStyle = baseHex;
-    ctx.fillRect(0, 0, size, size);
+    const key = `desgaste_${baseHex}_${suciedadHex}_${intensidad}_${size}`;
+    let cv = _CACHE_CANVAS_MINERO.get(key);
+    if (!cv) {
+        cv = document.createElement('canvas');
+        cv.width = cv.height = size;
+        const ctx = cv.getContext('2d');
+        ctx.fillStyle = baseHex;
+        ctx.fillRect(0, 0, size, size);
 
-    const rng = (s) => { const v = Math.sin(s * 91.7) * 43758.5453; return v - Math.floor(v); };
+        const rng = (s) => { const v = Math.sin(s * 91.7) * 43758.5453; return v - Math.floor(v); };
 
-    // Trama de tela
-    ctx.fillStyle = 'rgba(0,0,0,0.07)';
-    for (let y = 0; y < size; y += 3) {
-        ctx.fillRect(0, y, size, 1);
+        // Trama de tela
+        ctx.fillStyle = 'rgba(0,0,0,0.07)';
+        for (let y = 0; y < size; y += 3) {
+            ctx.fillRect(0, y, size, 1);
+        }
+        // Manchas orgánicas de tierra y desgaste
+        for (let i = 0; i < 75; i++) {
+            const x = rng(i * 3.1) * size;
+            const y = rng(i * 7.7) * size;
+            const r = 4 + rng(i * 5.3) * 15;
+            ctx.globalAlpha = 0.08 + rng(i * 11.1) * intensidad;
+            ctx.fillStyle = suciedadHex;
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.globalAlpha = 1.0;
+        _CACHE_CANVAS_MINERO.set(key, cv);
     }
-    // Manchas orgánicas de tierra y desgaste
-    for (let i = 0; i < 75; i++) {
-        const x = rng(i * 3.1) * size;
-        const y = rng(i * 7.7) * size;
-        const r = 4 + rng(i * 5.3) * 15;
-        ctx.globalAlpha = 0.08 + rng(i * 11.1) * intensidad;
-        ctx.fillStyle = suciedadHex;
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fill();
-    }
-    ctx.globalAlpha = 1.0;
 
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -71,21 +78,26 @@ function crearTexturaDesgaste(baseHex, suciedadHex, intensidad = 0.35, size = 12
     return tex;
 }
 
-/** Genera textura de la bandera boliviana para el parche del brazo derecho. */
+/** Genera textura de la bandera boliviana para el parche del brazo derecho (con caché). */
 function crearTexturaBolivia() {
-    const cv = document.createElement('canvas');
-    cv.width = 64;
-    cv.height = 48;
-    const ctx = cv.getContext('2d');
-    ctx.fillStyle = '#d52b1e';
-    ctx.fillRect(0, 0, 64, 16);
-    ctx.fillStyle = '#f9e300';
-    ctx.fillRect(0, 16, 64, 16);
-    ctx.fillStyle = '#007934';
-    ctx.fillRect(0, 32, 64, 16);
-    ctx.strokeStyle = '#1d1b18';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(1, 1, 62, 46);
+    const key = 'bolivia_64x48';
+    let cv = _CACHE_CANVAS_MINERO.get(key);
+    if (!cv) {
+        cv = document.createElement('canvas');
+        cv.width = 64;
+        cv.height = 48;
+        const ctx = cv.getContext('2d');
+        ctx.fillStyle = '#d52b1e';
+        ctx.fillRect(0, 0, 64, 16);
+        ctx.fillStyle = '#f9e300';
+        ctx.fillRect(0, 16, 64, 16);
+        ctx.fillStyle = '#007934';
+        ctx.fillRect(0, 32, 64, 16);
+        ctx.strokeStyle = '#1d1b18';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(1, 1, 62, 46);
+        _CACHE_CANVAS_MINERO.set(key, cv);
+    }
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
@@ -159,11 +171,13 @@ export class MineroRig {
     /**
      * @param {THREE.Scene} escena
      * @param {number}      id    - 0-based
+     * @param {{ sombras?: boolean }} [opts]
      */
-    constructor(escena, id) {
+    constructor(escena, id, opts = {}) {
         this._escena = escena;
         this.id      = id;
         this._color  = COLORES_MINERO[id % COLORES_MINERO.length];
+        this._sombras = opts.sombras !== undefined ? !!opts.sombras : true;
 
         // ── Registro para dispose() ────────────────────────────────────────
         this._geoms = [];
@@ -241,15 +255,24 @@ export class MineroRig {
         this._grupo.add(this._modelo);
 
         this._buildRig();
+        if (!this._sombras) {
+            this._modelo.traverse(o => { if (o.isMesh) o.castShadow = false; });
+        }
         escena.add(this._grupo);
 
-        // ── Estado lógico ──────────────────────────────────────────────────
+        // ── Estado lógico (mantener _grupo y _linterna siempre visible=true para evitar recompilar shaders) ──
         this._vivo      = true;
         this._escapado  = false;
         this._capturado = false;
-        this._grupo.visible = false;
+        this._enFP      = false;
+        this._ocultoCap = false;
+        this._linternaOn = true;
+        this._parpadeoFactor = 1.0;
+        this._grupo.visible = true;
+        this._modelo.visible = false;
         this._cuadrillaActual = null;
         this._dirTio = new THREE.Vector3();
+        this._sincronizarVisibilidadYLuz();
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -714,19 +737,20 @@ export class MineroRig {
             carcasaLamp, lampara, cableCasco,
         ];
 
-        // Faro del casco + SpotLight real
+        // Faro del casco + SpotLight real montada en _grupo (siempre visible=true; se modula intensity)
         this._grupoFaro = new THREE.Group();
-        this._grupoFaro.position.set(0, 0.128, 0.175);
-        this._grupoCabeza.add(this._grupoFaro);
+        this._grupoFaro.position.set(0, 1.65, -0.18);
+        this._grupo.add(this._grupoFaro);
 
         this._linterna = new THREE.SpotLight(0xFFE8C0, 3.0, LINTERNA_RANGO, LINTERNA_ANGULO, 0.45, 1.0);
         this._intensidadLinterna = 3.0;
         this._linterna.name = `linterna_${this.id}`;
         this._linterna.castShadow = false;
+        this._linterna.visible = true;
         this._grupoFaro.add(this._linterna);
 
         this._targetLinterna = new THREE.Object3D();
-        this._targetLinterna.position.set(0, -0.1, 2.5);
+        this._targetLinterna.position.set(0, -0.12, -2.5);
         this._grupoFaro.add(this._targetLinterna);
         this._linterna.target = this._targetLinterna;
         this._luces.push(this._linterna);
@@ -1025,6 +1049,35 @@ export class MineroRig {
         this._matTraje.color.setHex(hex);
     }
 
+    /** Sincroniza visibilidad del cuerpo y la intensidad de la linterna sin cambiar light.visible. */
+    _sincronizarVisibilidadYLuz() {
+        const visibleCuerpo = (this._vivo && !this._escapado && !this._ocultoCap) || this._capturado;
+        this._grupo.visible = true;
+        if (this._modelo) {
+            this._modelo.visible = visibleCuerpo && !this._enFP;
+        }
+        const encendida = visibleCuerpo && !this._enFP && this._linternaOn;
+        if (this._linterna) {
+            this._linterna.visible = true;
+            this._linterna.intensity = encendida ? this._intensidadLinterna * this._parpadeoFactor : 0;
+        }
+        if (this._matLampara) {
+            this._matLampara.emissiveIntensity = (visibleCuerpo && this._linternaOn) ? 2.3 : 0.05;
+        }
+    }
+
+    /** Enciende o apaga la linterna sin recompilar shaders. */
+    setLinternaEncendida(activa) {
+        this._linternaOn = !!activa;
+        this._sincronizarVisibilidadYLuz();
+    }
+
+    /** Modula temporalmente la intensidad de la linterna (parpadeo por rugido). */
+    setParpadeo(factor) {
+        this._parpadeoFactor = factor;
+        this._sincronizarVisibilidadYLuz();
+    }
+
     /**
      * Actualiza el rig desde los datos de un frame del servidor.
      * @param {Object} m
@@ -1034,15 +1087,13 @@ export class MineroRig {
         if (!m.vivo || m.escapado) {
             this._vivo     = m.vivo;
             this._escapado = m.escapado;
-            if (!this._capturado) {
-                this._grupo.visible = false;
-            }
+            this._sincronizarVisibilidadYLuz();
             return;
         }
 
         this._vivo     = true;
         this._escapado = false;
-        this._grupo.visible = true;
+        this._ocultoCap = false;
 
         if (m.cuadrilla && m.cuadrilla !== this._cuadrillaActual) {
             this._cuadrillaActual = m.cuadrilla;
@@ -1086,7 +1137,8 @@ export class MineroRig {
             typeof m.nivel_carga === 'number' ? m.nivel_carga : 0
         ));
 
-        this._linterna.visible = !!m.linterna_on;
+        this._linternaOn = !!m.linterna_on;
+        this._sincronizarVisibilidadYLuz();
 
         if (this._nivCarga > 0) {
             this._saco.visible = true;
@@ -1104,7 +1156,7 @@ export class MineroRig {
      */
     tick(dt) {
         this._tAnim += dt;
-        if (!this._grupo.visible) return;
+        if (!this._modelo?.visible && !this._enFP) return;
         if (this._capturado) return;
 
         this._tickInterpolacion(dt);
@@ -1125,8 +1177,8 @@ export class MineroRig {
     get escapado()           { return this._escapado; }
     get capturado()          { return this._capturado; }
     get colorTraje()         { return this._matTraje.color.getHex(); }
-    get linternaEncendida()  { return this._linterna ? this._linterna.visible : false; }
-    get intensidadLinterna() { return this._linterna ? this._linterna.intensity : 0; }
+    get linternaEncendida()  { return !!this._linternaOn; }
+    get intensidadLinterna() { return this._linternaOn ? this._intensidadLinterna * this._parpadeoFactor : 0; }
     get nivelCarga()         { return this._nivCarga; }
     get estaMoviendo()       { return this._interpolando || this._moviendo; }
 
@@ -1136,14 +1188,11 @@ export class MineroRig {
         if (this._capturado) {
             this._interpolando = false;
             this._moviendo = false;
-            this._grupo.visible = true;
-            if (this._modelo) this._modelo.visible = true;
+            this._ocultoCap = false;
         } else {
             this._grupo.scale.setScalar(1);
-            if (!this._vivo || this._escapado) {
-                this._grupo.visible = false;
-            }
         }
+        this._sincronizarVisibilidadYLuz();
     }
 
     /** Posiciona y escala al minero directamente (usado por TioRig durante la captura). */
@@ -1155,8 +1204,9 @@ export class MineroRig {
 
     /** Oculta al minero al ser devorado en la animación de captura. */
     ocultar() {
-        this._grupo.visible = false;
+        this._ocultoCap = true;
         this._grupo.scale.setScalar(1);
+        this._sincronizarVisibilidadYLuz();
     }
 
     /**
@@ -1177,7 +1227,8 @@ export class MineroRig {
 
     /** Oculta/muestra todo el cuerpo en tercera persona cuando este minero está en FP. */
     setVistaPrimeraPersona(activa) {
-        if (this._modelo) this._modelo.visible = !activa;
+        this._enFP = !!activa;
+        this._sincronizarVisibilidadYLuz();
     }
 
     /** Oculta/muestra las mallas de cabeza y ojos para cámara FP sin apagar la linterna. */

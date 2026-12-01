@@ -16,7 +16,7 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { LinternaFP } from './linterna_fp.js';
+import { LinternaFP } from './linterna_fp.js?v=2';
 
 /** Altura del ojo del minero en metros */
 const Y_OJO_MINERO = 1.55;
@@ -77,7 +77,8 @@ export class GestorCamaras {
         const sombrasActivas = !!renderer.shadowMap?.enabled;
         const mapSize = renderer.getPixelRatio() > 1.6 ? 1024 : 512;
         this._linternaFP = new LinternaFP(sombrasActivas, mapSize);
-        this._linternaFP.grupo.visible = false;
+        if (this._camsFP[0]) this._camsFP[0].add(this._linternaFP.grupo);
+        this._linternaFP.setActiva(false);
 
         // ── Cámara FP: Supay (El Tío) + visión nocturna demoníaca ─────────
         this._camTio = new THREE.PerspectiveCamera(fov, aspect, nearFP, far);
@@ -311,20 +312,17 @@ export class GestorCamaras {
         const ctx = {
             camPrevia: this._camActual,
             idPrevio: this._idActual,
-            lintVisPrev: this._linternaFP.grupo.visible,
+            lintActivaPrev: this._linternaFP.activa,
             lintParentPrev: this._linternaFP.grupo.parent,
             luzTioIntPrev: this._luzVisionTio.intensity,
-            tioGrupoVisPrev: this._tio?._grupo?.visible ?? true,
-            tioModVisPrev: this._tio?._modelo?.visible ?? true,
-            minerosVisPrev: this._mineros.map(m => m?._grupo?.visible ?? true),
+            tioModVisPrev: this._tio?._modelo?.visible ?? false,
+            minerosModVisPrev: this._mineros.map(m => m?._modelo?.visible ?? false),
         };
 
-        // Asegurar actores visibles para compilar sus materiales y luces
-        if (this._tio?._grupo) this._tio._grupo.visible = true;
-        if (this._tio?.setVistaPrimeraPersona) this._tio.setVistaPrimeraPersona(false);
+        // Asegurar actores visibles para compilar sus materiales y luces sin cambiar light.visible
+        if (this._tio?._modelo) this._tio._modelo.visible = true;
         this._mineros.forEach(m => {
-            if (m?._grupo) m._grupo.visible = true;
-            if (m?.setVistaPrimeraPersona) m.setVistaPrimeraPersona(false);
+            if (m?._modelo) m._modelo.visible = true;
         });
         return ctx;
     }
@@ -332,14 +330,14 @@ export class GestorCamaras {
     _pasoCompileFP() {
         if (!this._camsFP[0]) return;
         this._camsFP[0].add(this._linternaFP.grupo);
-        this._linternaFP.grupo.visible = true;
+        this._linternaFP.setActiva(true);
         this._luzVisionTio.intensity = 0;
         this._mina3d.setNieblaFP();
         this._renderer.compile(this._escena, this._camsFP[0]);
     }
 
     _pasoCompileCaptura() {
-        this._linternaFP.grupo.visible = false;
+        this._linternaFP.setActiva(false);
         this._luzVisionTio.intensity = 0;
         this._mina3d.setNieblaTioFP();
         if (this._tio?._grupo) {
@@ -366,12 +364,11 @@ export class GestorCamaras {
 
     _finalizarPrecompilacion(ctx) {
         if (ctx.lintParentPrev) ctx.lintParentPrev.add(this._linternaFP.grupo);
-        this._linternaFP.grupo.visible = ctx.lintVisPrev;
+        this._linternaFP.setActiva(ctx.lintActivaPrev);
         this._luzVisionTio.intensity = ctx.luzTioIntPrev;
-        if (this._tio?._grupo) this._tio._grupo.visible = ctx.tioGrupoVisPrev;
-        if (this._tio?.setVistaPrimeraPersona) this._tio.setVistaPrimeraPersona(!ctx.tioModVisPrev);
+        if (this._tio?._modelo) this._tio._modelo.visible = ctx.tioModVisPrev;
         this._mineros.forEach((m, i) => {
-            if (m?._grupo) m._grupo.visible = ctx.minerosVisPrev[i];
+            if (m?._modelo) m._modelo.visible = ctx.minerosModVisPrev[i];
             if (m?.setVistaPrimeraPersona) {
                 m.setVistaPrimeraPersona(typeof ctx.idPrevio === 'number' && ctx.idPrevio === i + 1);
             }
@@ -408,7 +405,7 @@ export class GestorCamaras {
             this._tio.setVistaPrimeraPersona(false);
         }
         this._luzVisionTio.intensity = 0;
-        this._linternaFP.grupo.visible = false;
+        this._linternaFP.setActiva(false);
 
         if (id === 0) {
             this._camActual = this._cam0;
@@ -443,7 +440,7 @@ export class GestorCamaras {
             }
             if (camFP) {
                 camFP.add(this._linternaFP.grupo);
-                this._linternaFP.grupo.visible = true;
+                this._linternaFP.setActiva(true);
                 this._linternaFP.resetearInercia();
             }
         }
@@ -486,7 +483,7 @@ export class GestorCamaras {
                 this._camPreCaptura = this._idActual;
                 this._camActual = this._camCaptura;
                 this._controls.enabled = false;
-                this._linternaFP.grupo.visible = false;
+                this._linternaFP.setActiva(false);
                 this._luzVisionTio.intensity = 0;
                 this._mina3d.setNieblaTioFP();
                 if (this._tio?.setVistaPrimeraPersona) this._tio.setVistaPrimeraPersona(false);
@@ -526,7 +523,7 @@ export class GestorCamaras {
                 const rig = this._mineros[i];
                 if (!rig || !rig.estaVivo || rig.escapado) {
                     if (this._idActual === i + 1) {
-                        this._linternaFP.grupo.visible = false;
+                        this._linternaFP.setActiva(false);
                     }
                     return;
                 }
@@ -555,7 +552,7 @@ export class GestorCamaras {
                     // Alinear orientación del rig con la mirada del jugador para la linterna
                     if (rig._grupo) rig._grupo.rotation.y = this._fpYaw;
 
-                    this._linternaFP.grupo.visible = true;
+                    this._linternaFP.setActiva(true);
                     this._linternaFP.actualizar(dt, {
                         moviendo,
                         nivelCarga: rig.nivelCarga ?? 0,

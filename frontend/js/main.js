@@ -17,16 +17,16 @@
 
 import * as THREE from 'three';
 import { Net }               from '/js/net.js';
-import { Mina3D, celdaAPos } from '/js/world/mina_3d.js';
-import { GestorCamaras }     from '/js/camera/cameras.js';
+import { Mina3D, celdaAPos } from '/js/world/mina_3d.js?v=2';
+import { GestorCamaras }     from '/js/camera/cameras.js?v=2';
 import { Director }          from '/js/camera/director.js';
-import { MineroRig }         from '/js/actors/minero_rig.js';
-import { TioRig }            from '/js/actors/tio_rig.js';
+import { MineroRig }         from '/js/actors/minero_rig.js?v=2';
+import { TioRig }            from '/js/actors/tio_rig.js?v=2';
 import { GestorAnimaciones } from '/js/actors/animacion.js';
-import { Menu3D }            from '/js/screens/menu_3d.js';
+import { Menu3D }            from '/js/screens/menu_3d.js?v=2';
 import { Modos3D }           from '/js/screens/modos_3d.js';
-import { VisorPersonajes }   from '/js/screens/visor_personajes.js';
-import { AudioProcedural }   from '/js/audio/audio_procedural.js';
+import { VisorPersonajes }   from '/js/screens/visor_personajes.js?v=2';
+import { AudioProcedural }   from '/js/audio/audio_procedural.js?v=2';
 
 // ════════════════════════════════════════════════════════════════════════
 // ESTADO GLOBAL DE LA APLICACIÓN
@@ -119,10 +119,11 @@ const _opciones = {
 
 // ── Configuración de presets gráficos ─────────────────────────────────────
 const PRESETS = {
-    baja:  { pixelRatio: 1.0,  sombras: false, niebla: 0.25 },
-    media: { pixelRatio: 1.5,  sombras: true,  niebla: 0.18 },
-    alta:  { pixelRatio: 2.0,  sombras: true,  niebla: 0.14 },
+    baja:  { pixelRatio: 1.0,  sombras: false, sombrasParedes: false, niebla: 0.25 },
+    media: { pixelRatio: 1.25, sombras: true,  sombrasParedes: false, niebla: 0.18 },
+    alta:  { pixelRatio: 1.75, sombras: true,  sombrasParedes: true,  niebla: 0.14 },
 };
+let _parpadeoActivo = false;
 
 const _CARGA_TIPS = [
     'Ponte auriculares. Juega a oscuras.',
@@ -348,22 +349,51 @@ async function _refrescarReplays() {
 // RENDERER Y ESCENA
 // ════════════════════════════════════════════════════════════════════════
 
+function _reemplazarCanvas(id) {
+    const old = document.getElementById(id);
+    if (!old || !old.parentNode) return;
+    const nuevo = old.cloneNode(false);
+    old.parentNode.replaceChild(nuevo, old);
+}
+
+/** Libera los WebGLRenderer de fondos/visor al entrar a partida para no saturar VRAM/contextos. */
+function _liberarEscenasFondo() {
+    if (_menu3d) {
+        try { _menu3d.dispose(); } catch (_) {}
+        try { _menu3d._renderer?.getContext?.()?.getExtension('WEBGL_lose_context')?.loseContext(); } catch (_) {}
+        _menu3d = null;
+        _reemplazarCanvas('canvas-menu');
+    }
+    if (_modos3d) {
+        try { _modos3d.dispose(); } catch (_) {}
+        try { _modos3d._renderer?.getContext?.()?.getExtension('WEBGL_lose_context')?.loseContext(); } catch (_) {}
+        _modos3d = null;
+        _reemplazarCanvas('canvas-modos');
+    }
+    if (_visorPersonajes) {
+        try { _visorPersonajes.dispose(); } catch (_) {}
+        try { _visorPersonajes._renderer?.getContext?.()?.getExtension('WEBGL_lose_context')?.loseContext(); } catch (_) {}
+        _visorPersonajes = null;
+        _reemplazarCanvas('canvas-personajes');
+    }
+}
+
 function initRenderer() {
     const canvas  = document.getElementById('canvas-juego');
     const preset  = PRESETS[_opciones.preset] || PRESETS.media;
     const esMovil = _esMovil();
-    const maxDpr  = esMovil ? Math.min(preset.pixelRatio, 1.2) : preset.pixelRatio;
+    const maxDpr  = esMovil ? Math.min(preset.pixelRatio, 1.15) : preset.pixelRatio;
     const sombras = esMovil ? (_opciones.preset === 'alta') : preset.sombras;
 
     renderer = new THREE.WebGLRenderer({
         canvas,
-        antialias: !esMovil && _opciones.preset !== 'baja',
+        antialias: !esMovil && _opciones.preset === 'alta',
         powerPreference: 'high-performance',
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false);
     renderer.shadowMap.enabled = sombras;
-    renderer.shadowMap.type    = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type    = _opciones.preset === 'alta' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     renderer.toneMapping       = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.9;
 
@@ -376,16 +406,18 @@ function initRenderer() {
  */
 function buildWorld(numMineros) {
     const esMovil = _esMovil();
+    const preset  = PRESETS[_opciones.preset] || PRESETS.media;
     const ligero  = esMovil || _opciones.preset === 'baja';
     const sombras = !!renderer?.shadowMap?.enabled;
-    mina3d = new Mina3D(escena, datosMapa, { ligero, sombras });
+    const sombrasParedes = !!preset.sombrasParedes && !esMovil;
+    mina3d = new Mina3D(escena, datosMapa, { ligero, sombras, sombrasParedes });
 
     // Rigs de mineros
     for (let i = 0; i < numMineros; i++) {
-        mineroRigs.push(new MineroRig(escena, i));
+        mineroRigs.push(new MineroRig(escena, i, { sombras }));
     }
     // Rig del Tío
-    tioRig = new TioRig(escena);
+    tioRig = new TioRig(escena, { ligero, sombras });
     tioRig.onPisada = (intensidad) => {
         if (ultimoFrame?.tio?.modo >= 1) {
             _audio.pisadaTio();
@@ -464,6 +496,7 @@ async function startGame(configSesion) {
     // Mostrar pantalla de carga sobre pantalla-partida hasta que TODO esté renderizado y fluido
     _mostrarOverlayCarga(10, 'Preparando el descenso…');
     mostrarPantalla('pantalla-partida', true);
+    _liberarEscenasFondo();
     await _cederFrame();
 
     try {
@@ -755,7 +788,11 @@ function _renderLoop(ahoraMs) {
         if (_opciones.sacudida > 0) _actualizarSacudidaCamara(terror * _opciones.sacudida, dt);
         // Parpadeo de linternas cuando El Tío ruge (modo 1 = ALERTADO)
         if (_opciones.parpadeo && ultimoFrame?.tio?.modo === 1) {
+            _parpadeoActivo = true;
             _parpadeoLinternas();
+        } else if (_parpadeoActivo) {
+            _parpadeoActivo = false;
+            for (let i = 0; i < mineroRigs.length; i++) mineroRigs[i]?.setParpadeo?.(1.0);
         }
     }
 
@@ -935,10 +972,10 @@ function _parpadeoLinternas() {
     const t = Date.now();
     for (let i = 0; i < mineroRigs.length; i++) {
         const rig = mineroRigs[i];
-        if (!rig || !rig._linterna) continue;
+        if (!rig || !rig.setParpadeo) continue;
         // Parpadeo: oscilación muy rápida con pseudoaleatoriedad por índice
         const factor = 0.25 + 0.75 * Math.abs(Math.sin((t / 80 + i * 1.7)));
-        rig._linterna.intensity = rig._intensidadLinterna * factor;
+        rig.setParpadeo(factor);
     }
 }
 
@@ -1439,7 +1476,13 @@ function _limpiarPartida() {
     if (tioRig)     { tioRig.dispose();     tioRig     = null; }
     if (mina3d)     { mina3d.dispose();     mina3d     = null; }
     if (gestorCams) { gestorCams.dispose(); gestorCams = null; }
-    if (renderer)   { renderer.dispose();   renderer   = null; }
+    if (renderer) {
+        renderer.dispose();
+        try { renderer.getContext()?.getExtension('WEBGL_lose_context')?.loseContext(); } catch (_) {}
+        renderer = null;
+        _reemplazarCanvas('canvas-juego');
+    }
+    _parpadeoActivo = false;
     director    = null;
     gestorAnim  = null;
     ultimoFrame = null;

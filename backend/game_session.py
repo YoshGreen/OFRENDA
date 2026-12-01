@@ -69,8 +69,19 @@ class ConfigSesion:
 # Cargador de cerebros
 # ---------------------------------------------------------------------------
 
+_CACHE_Q: dict[tuple[str, str], tuple[str, str, np.ndarray]] = {}
+
+
 def _cargar_cerebro(brain_id: str, models_dir: Path) -> TabularRLAgent | None:
-    """Carga cerebro desde models_dir/<brain_id>/ (brain.json + q_table.npy)."""
+    """Carga cerebro desde models_dir/<brain_id>/ (con caché en memoria)."""
+    clave = (str(models_dir.resolve()), brain_id)
+    cached = _CACHE_Q.get(clave)
+    if cached is not None:
+        algorithm, nombre_vis, q_arr = cached
+        agent = TabularRLAgent(algorithm=algorithm, name=nombre_vis)
+        agent.Q = q_arr
+        return agent
+
     brain_dir = models_dir / brain_id
     if not brain_dir.exists():
         return None
@@ -78,10 +89,13 @@ def _cargar_cerebro(brain_id: str, models_dir: Path) -> TabularRLAgent | None:
     q_path    = brain_dir / "q_table.npy"
     if not meta_path.exists() or not q_path.exists():
         return None
-    meta      = json.loads(meta_path.read_text(encoding="utf-8"))
-    algorithm = meta.get("algorithm", "q_learning")
-    agent     = TabularRLAgent(algorithm=algorithm, name=meta.get("nombre_visible", brain_id))
-    agent.Q   = np.load(str(q_path))
+    meta       = json.loads(meta_path.read_text(encoding="utf-8"))
+    algorithm  = meta.get("algorithm", "q_learning")
+    nombre_vis = meta.get("nombre_visible", brain_id)
+    q_arr      = np.load(str(q_path))
+    _CACHE_Q[clave] = (algorithm, nombre_vis, q_arr)
+    agent   = TabularRLAgent(algorithm=algorithm, name=nombre_vis)
+    agent.Q = q_arr
     return agent
 
 

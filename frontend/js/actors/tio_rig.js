@@ -571,9 +571,12 @@ class Particulas {
 export class TioRig {
     /**
      * @param {THREE.Scene} escena
+     * @param {{ ligero?: boolean, sombras?: boolean }} [opts]
      */
-    constructor(escena) {
+    constructor(escena, opts = {}) {
         this._escena = escena;
+        this._ligero = !!opts.ligero;
+        this._sombras = opts.sombras !== undefined ? !!opts.sombras : !this._ligero;
 
         // ── Registro para dispose() ───────────────────────────────────────
         this._geoms = [];
@@ -634,11 +637,13 @@ export class TioRig {
         /** Callback opcional: (intensidad 0..1, x, z) en cada pisada. */
         this.onPisada = null;
 
-        // ── Texturas ──────────────────────────────────────────────────────
-        const piel   = _texCarbon(1337, 512);
-        const hueso  = _texHueso(77, 256);
+        // ── Texturas (tamaño reducido en modo ligero / móvil) ─────────────
+        const tamCarbon = this._ligero ? 256 : 512;
+        const tamMed    = this._ligero ? 128 : 256;
+        const piel   = _texCarbon(1337, tamCarbon);
+        const hueso  = _texHueso(77, tamMed);
         const cuerno = _texCuerno(21);
-        const poncho = _texPoncho(404, 256);
+        const poncho = _texPoncho(404, tamMed);
         const texOjo = _texOjoSupay(128);
         this._sprite = _texSprite();
         this._texs.push(piel.mapa, piel.bump, piel.emi, hueso.mapa, hueso.bump,
@@ -650,14 +655,14 @@ export class TioRig {
             this._mats.push(m);
             return m;
         };
-        this._mPiel    = M({ color: 0xffffff, map: piel.mapa, bumpMap: piel.bump, bumpScale: 2.8,
+        this._mPiel    = M({ color: 0xffffff, map: piel.mapa, bumpMap: this._ligero ? null : piel.bump, bumpScale: 2.8,
                              emissive: 0x1a0303, emissiveMap: piel.emi, emissiveIntensity: 0.16, roughness: 0.72, metalness: 0.04 });
         this._mPielOsc = M({ color: 0x2d090a, map: piel.mapa, roughness: 0.78, metalness: 0.04 });
         this._mCabello = M({ color: 0x100d0f, roughness: 0.90, side: THREE.DoubleSide });
         this._mHueso   = M({ color: 0x6b1d1e, map: piel.mapa, roughness: 0.68 }); // costillas marcadas bajo piel
-        this._mCuerno  = M({ color: 0x452d26, map: cuerno.mapa, bumpMap: cuerno.bump, bumpScale: 2.5, roughness: 0.68 });
+        this._mCuerno  = M({ color: 0x452d26, map: cuerno.mapa, bumpMap: this._ligero ? null : cuerno.bump, bumpScale: 2.5, roughness: 0.68 });
         this._mRoca    = M({ color: 0x3a0e10, roughness: 0.75 });
-        this._mCapa    = M({ color: 0xffffff, map: poncho.mapa, bumpMap: poncho.bump, bumpScale: 0.6, alphaTest: 0.5,
+        this._mCapa    = M({ color: 0xffffff, map: poncho.mapa, bumpMap: this._ligero ? null : poncho.bump, bumpScale: 0.6, alphaTest: 0.5,
                              side: THREE.DoubleSide, roughness: 0.97 });
         this._mGarra   = M({ color: 0x160a0a, roughness: 0.35, metalness: 0.10 });
         this._mOjo     = M({ color: 0xffffff, map: texOjo, emissive: 0xffffff, emissiveMap: texOjo, emissiveIntensity: 2.6, roughness: 0.20 });
@@ -683,11 +688,19 @@ export class TioRig {
         this._grupo.add(this._modelo);
 
         this._buildRig();
+        if (!this._sombras) {
+            this._modelo.traverse(o => { if (o.isMesh) o.castShadow = false; });
+        }
         this._buildLuces();
         this._buildParticulas();
 
         escena.add(this._grupo);
-        this._grupo.visible = false;
+        // Mantener _grupo siempre visible=true (con luces en intensity=0 al inicio) para no recompilar shaders
+        this._grupo.visible = true;
+        this._modelo.visible = true;
+        this._enFP = false;
+        if (this._luzAura)  this._luzAura.intensity = 0;
+        if (this._luzBrasa) this._luzBrasa.intensity = 0;
     }
 
     // ══════════════════════════════════════════════════════════════════════
@@ -1097,19 +1110,25 @@ export class TioRig {
         // Montada en _grupo para mantenerse activa aunque _modelo se oculte en FP
         this._luzAura = new THREE.PointLight(0xFF2200, 2.0, 8.0, 1.8);
         this._luzAura.position.y = 2.0;
+        this._luzAura.visible = true;
         this._grupo.add(this._luzAura);
         this._luces.push(this._luzAura);
 
-        this._luzBrasa = new THREE.PointLight(0xff6a00, 0.38, 1.2, 2.0);
-        this._luzBrasa.position.set(0.08, -0.16, 0.38);
-        this._cabeza.add(this._luzBrasa);
-        this._luces.push(this._luzBrasa);
+        if (!this._ligero) {
+            this._luzBrasa = new THREE.PointLight(0xff6a00, 0.38, 1.2, 2.0);
+            this._luzBrasa.position.set(0.08, -0.16, 0.38);
+            this._luzBrasa.visible = true;
+            this._grupo.add(this._luzBrasa);
+            this._luces.push(this._luzBrasa);
+        } else {
+            this._luzBrasa = null;
+        }
     }
 
     _buildParticulas() {
         // Humo tenue del puro + vapor/brasas del cuerpo y polvo de pisadas (pools fijos)
-        this._humo   = new Particulas(this._escena, 48, 0.40, this._sprite);
-        this._brasas = new Particulas(this._escena, 96, 0.14, this._sprite);
+        this._humo   = new Particulas(this._escena, this._ligero ? 24 : 48, 0.40, this._sprite);
+        this._brasas = new Particulas(this._escena, this._ligero ? 48 : 96, 0.14, this._sprite);
     }
 
     // ══════════════════════════════════════════════════════════════════════
@@ -1123,6 +1142,7 @@ export class TioRig {
      */
     actualizarDesdeFrame(tio, tickMs) {
         this._grupo.visible = true;
+        this._modelo.visible = !this._enFP;
         if (this._tCaptura > 0) {
             // Guardar el último frame recibido para reanudar la caminata apenas termine el jumpscare
             this._framePendiente = { tio, tickMs };
@@ -1254,7 +1274,7 @@ export class TioRig {
      */
     tick(dt) {
         this._tAnim += dt;
-        if (!this._grupo.visible) {
+        if (!this._posInicializada && !this._modelo?.visible && !this._enFP) {
             this._humo.puntos.visible = false;
             this._brasas.puntos.visible = false;
             return;
@@ -1284,7 +1304,8 @@ export class TioRig {
 
     /** Oculta/muestra el cuerpo de El Tío para que no obstruya la cámara en primera persona. */
     setVistaPrimeraPersona(activa) {
-        if (this._modelo) this._modelo.visible = !activa;
+        this._enFP = !!activa;
+        if (this._modelo) this._modelo.visible = !this._enFP;
     }
 
     get posicionMundo() { return this._grupo.position; }
@@ -1511,7 +1532,7 @@ export class TioRig {
         // ── Brasa del puro ────────────────────────────────────────────────
         const brasaPulso = 1.6 + Math.sin(t * (2.0 + agg * 3)) * 0.8 + Math.sin(t * 7.3) * 0.3;
         this._mBrasa.emissiveIntensity = Math.max(0.4, brasaPulso);
-        this._luzBrasa.intensity = Math.max(0.5, brasaPulso * 0.8);
+        if (this._luzBrasa) this._luzBrasa.intensity = Math.max(0.5, brasaPulso * 0.8);
         const esc = 1 + Math.sin(t * 3.1) * 0.06;
         this._brasa.scale.x = this._brasa.scale.y = esc;
 

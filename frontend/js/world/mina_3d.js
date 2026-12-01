@@ -257,6 +257,7 @@ export class Mina3D {
     this._grid     = mapaData.grid;
     this._ligero   = !!opts.ligero;
     this._sombras  = opts.sombras !== undefined ? !!opts.sombras : !this._ligero;
+    this._sombrasParedes = opts.sombrasParedes !== undefined ? !!opts.sombrasParedes : false;
 
     // Referencias a objetos de juego actualizables
     /** @type {Map<string, THREE.Mesh>} */
@@ -427,7 +428,7 @@ export class Mina3D {
     const mesh = new THREE.InstancedMesh(geo, mat, nParedes);
     this._mallaParedes = mesh;
     mesh.receiveShadow = this._sombras;
-    mesh.castShadow    = this._sombras;
+    mesh.castShadow    = this._sombrasParedes;
 
     const dummy = new THREE.Object3D();
     let idx = 0;

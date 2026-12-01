@@ -238,7 +238,7 @@ export class VisorPersonajes {
                 m._saco.visible = false;
                 m._saco.scale.setScalar(0);
             }
-            m._linterna.visible = this._linternaOn;
+            if (m.setLinternaEncendida) m.setLinternaEncendida(this._linternaOn);
         } else {
             const t = this._tio;
             t._grupo.position.set(0, 0, 0);
@@ -286,8 +286,8 @@ export class VisorPersonajes {
 
     setLinternaMinero(encendida) {
         this._linternaOn = encendida;
-        if (this._minero?._linterna) {
-            this._minero._linterna.visible = encendida;
+        if (this._minero?.setLinternaEncendida) {
+            this._minero.setLinternaEncendida(encendida);
         }
     }
 

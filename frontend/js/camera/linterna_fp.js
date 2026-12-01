@@ -58,11 +58,16 @@ export class LinternaFP {
         this._raiz = new THREE.Group();
         this._raiz.name = 'viewmodel_linterna_fp';
 
-        // Pivote animado (inercia, caminata, temblor)
+        // Pivote animado (inercia, caminata, temblor) — siempre visible=true para no recompilar shaders de luces
         this._manoGrupo = new THREE.Group();
         this._manoGrupo.position.set(0.24, -0.22, -0.34);
         this._manoGrupo.rotation.set(0.05, 0.15, -0.05);
         this._raiz.add(this._manoGrupo);
+
+        // Subgrupo visual de brazo + linterna (este sí puede ocultarse al salir de FP)
+        this._modeloGrupo = new THREE.Group();
+        this._manoGrupo.add(this._modeloGrupo);
+        this._activa = true;
 
         // Estado de animación (sin new en actualizar)
         this._t            = 0;
@@ -81,6 +86,22 @@ export class LinternaFP {
     }
 
     get grupo() { return this._raiz; }
+    get activa() { return this._activa; }
+
+    /**
+     * Activa o desactiva visualmente el viewmodel y sus luces modulando intensity=0
+     * (sin ocultar _spotLight/_luzMano para no recompilar shaders en Three.js).
+     */
+    setActiva(activa) {
+        this._activa = !!activa;
+        this._raiz.visible = true;
+        if (this._modeloGrupo) this._modeloGrupo.visible = this._activa;
+        if (!this._activa) {
+            if (this._conoVol) this._conoVol.visible = false;
+            if (this._spotLight) { this._spotLight.visible = true; this._spotLight.intensity = 0; }
+            if (this._luzMano)   { this._luzMano.visible = true;   this._luzMano.intensity = 0; }
+        }
+    }
 
     _G(geo) { this._geoms.push(geo); return geo; }
     _M(params) {
@@ -143,7 +164,7 @@ export class LinternaFP {
         const brazo = new THREE.Group();
         brazo.position.set(0.032, -0.028, 0.065);
         brazo.rotation.set(0.26, -0.34, 0.18);
-        this._manoGrupo.add(brazo);
+        this._modeloGrupo.add(brazo);
 
         const antebrazo = new THREE.Mesh(
             this._G(new THREE.CylinderGeometry(0.033, 0.042, 0.21, 18)),
@@ -177,7 +198,7 @@ export class LinternaFP {
         palma.scale.set(0.82, 0.72, 1.32);
         palma.position.set(0.024, -0.008, 0.012);
         palma.rotation.y = -0.15;
-        this._manoGrupo.add(palma);
+        this._modeloGrupo.add(palma);
 
         // Pulgar apoyado en el costado superior izquierdo de la linterna
         const pulgarBase = new THREE.Mesh(
@@ -186,7 +207,7 @@ export class LinternaFP {
         );
         pulgarBase.position.set(-0.006, 0.024, 0.004);
         pulgarBase.rotation.set(Math.PI / 2 + 0.18, 0, 0.42);
-        this._manoGrupo.add(pulgarBase);
+        this._modeloGrupo.add(pulgarBase);
 
         const pulgarPunta = new THREE.Mesh(
             this._G(new THREE.CapsuleGeometry(0.0095, 0.022, 6, 12)),
@@ -194,7 +215,7 @@ export class LinternaFP {
         );
         pulgarPunta.position.set(-0.016, 0.026, -0.028);
         pulgarPunta.rotation.set(Math.PI / 2 - 0.10, 0, 0.22);
-        this._manoGrupo.add(pulgarPunta);
+        this._modeloGrupo.add(pulgarPunta);
 
         // Cuatro dedos envolviendo el cuerpo de la linterna desde la derecha
         const offsetsZ = [-0.036, -0.014, 0.008, 0.030];
@@ -208,7 +229,7 @@ export class LinternaFP {
             );
             nudillo.position.set(0.021, 0.015, zD);
             nudillo.rotation.z = Math.PI / 2 - 0.55;
-            this._manoGrupo.add(nudillo);
+            this._modeloGrupo.add(nudillo);
 
             const falange = new THREE.Mesh(
                 this._G(new THREE.CapsuleGeometry(rD * 0.92, 0.026, 6, 10)),
@@ -216,12 +237,12 @@ export class LinternaFP {
             );
             falange.position.set(0.004, -0.021, zD);
             falange.rotation.z = Math.PI / 2 + 0.35;
-            this._manoGrupo.add(falange);
+            this._modeloGrupo.add(falange);
         }
 
         // ── Linterna metálica minera ─────────────────────────────────────
         const linterna = new THREE.Group();
-        this._manoGrupo.add(linterna);
+        this._modeloGrupo.add(linterna);
 
         // Tapa trasera
         const tapa = new THREE.Mesh(
@@ -408,6 +429,13 @@ export class LinternaFP {
         this._intensidadSuave += (factorIntensidad - this._intensidadSuave) * Math.min(1, dt * 20);
 
         this._spotLight.visible = true;
+        this._luzMano.visible   = true;
+        if (!this._activa) {
+            this._conoVol.visible = false;
+            this._spotLight.intensity = 0;
+            this._luzMano.intensity   = 0;
+            return;
+        }
         this._conoVol.visible   = linternaOn;
         this._spotLight.intensity = linternaOn ? 34.0 * this._intensidadSuave : 0;
         this._luzMano.intensity   = linternaOn ? 0.65 * Math.min(1.1, this._intensidadSuave) : 0.06;
