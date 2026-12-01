@@ -407,9 +407,9 @@ export class LinternaFP {
         const factorIntensidad = linternaOn ? Math.max(0.05, intensidad / 4.8) : 0;
         this._intensidadSuave += (factorIntensidad - this._intensidadSuave) * Math.min(1, dt * 20);
 
-        this._spotLight.visible = linternaOn;
+        this._spotLight.visible = true;
         this._conoVol.visible   = linternaOn;
-        this._spotLight.intensity = 34.0 * this._intensidadSuave;
+        this._spotLight.intensity = linternaOn ? 34.0 * this._intensidadSuave : 0;
         this._luzMano.intensity   = linternaOn ? 0.65 * Math.min(1.1, this._intensidadSuave) : 0.06;
         this._matLente.emissiveIntensity = linternaOn ? 2.2 * this._intensidadSuave : 0.04;
     }

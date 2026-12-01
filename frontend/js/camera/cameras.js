@@ -82,8 +82,9 @@ export class GestorCamaras {
         // ── Cámara FP: Supay (El Tío) + visión nocturna demoníaca ─────────
         this._camTio = new THREE.PerspectiveCamera(fov, aspect, nearFP, far);
         this._camTio.rotation.order = 'YXZ';
-        this._luzVisionTio = new THREE.PointLight(0xff5a3a, 1.15, 16.0, 1.25);
-        this._luzVisionTio.visible = false;
+        // Mantener siempre visible=true y modular intensity para evitar recompilar shaders en runtime
+        this._luzVisionTio = new THREE.PointLight(0xff5a3a, 0, 16.0, 1.25);
+        this._luzVisionTio.visible = true;
         this._camTio.add(this._luzVisionTio);
         escena.add(this._camTio);
 
@@ -272,6 +273,85 @@ export class GestorCamaras {
         this._controls?.dispose();
     }
 
+    /**
+     * Pre-compila shaders y sube texturas a GPU para evitar stuttering al iniciar
+     * partida, cambiar de cámara o disparar el jump scare de captura.
+     */
+    precompilar() {
+        const renderer = this._renderer;
+        const escena = this._escena;
+        if (!renderer || !escena) return;
+
+        // Guardar estado actual
+        const camPrevia = this._camActual;
+        const idPrevio = this._idActual;
+        const lintVisPrev = this._linternaFP.grupo.visible;
+        const lintParentPrev = this._linternaFP.grupo.parent;
+        const luzTioIntPrev = this._luzVisionTio.intensity;
+        const tioGrupoVisPrev = this._tio?._grupo?.visible ?? true;
+        const tioModVisPrev = this._tio?._modelo?.visible ?? true;
+        const minerosVisPrev = this._mineros.map(m => m?._grupo?.visible ?? true);
+
+        // Asegurar actores visibles para compilar sus materiales y luces
+        if (this._tio?._grupo) this._tio._grupo.visible = true;
+        if (this._tio?.setVistaPrimeraPersona) this._tio.setVistaPrimeraPersona(false);
+        this._mineros.forEach(m => {
+            if (m?._grupo) m._grupo.visible = true;
+            if (m?.setVistaPrimeraPersona) m.setVistaPrimeraPersona(false);
+        });
+
+        // 1) Combinación con linterna FP encendida (SpotLight + sombra)
+        if (this._camsFP[0]) {
+            this._camsFP[0].add(this._linternaFP.grupo);
+            this._linternaFP.grupo.visible = true;
+            this._luzVisionTio.intensity = 0;
+            this._mina3d.setNieblaFP();
+            renderer.compile(escena, this._camsFP[0]);
+        }
+
+        // 2) Combinación de jump scare de captura (sin linterna FP, niebla Tío)
+        this._linternaFP.grupo.visible = false;
+        this._luzVisionTio.intensity = 0;
+        this._mina3d.setNieblaTioFP();
+        if (this._tio?._grupo) {
+            this._camCaptura.position.set(
+                this._tio._grupo.position.x,
+                1.7,
+                this._tio._grupo.position.z + 2.2
+            );
+            this._camCaptura.lookAt(this._tio._grupo.position.x, 1.8, this._tio._grupo.position.z);
+        }
+        renderer.compile(escena, this._camCaptura);
+
+        // 3) Combinación cámara Tío FP (con luz de visión) y cámara orbital
+        this._luzVisionTio.intensity = 1.15;
+        renderer.compile(escena, this._camTio);
+
+        this._luzVisionTio.intensity = 0;
+        this._mina3d.setNieblaOrbit();
+        renderer.compile(escena, this._cam0);
+
+        // 4) Restaurar estado exacto y hacer 1 render warm-up para subir texturas a VRAM
+        if (lintParentPrev) lintParentPrev.add(this._linternaFP.grupo);
+        this._linternaFP.grupo.visible = lintVisPrev;
+        this._luzVisionTio.intensity = luzTioIntPrev;
+        if (this._tio?._grupo) this._tio._grupo.visible = tioGrupoVisPrev;
+        if (this._tio?.setVistaPrimeraPersona) this._tio.setVistaPrimeraPersona(!tioModVisPrev);
+        this._mineros.forEach((m, i) => {
+            if (m?._grupo) m._grupo.visible = minerosVisPrev[i];
+            if (m?.setVistaPrimeraPersona) {
+                m.setVistaPrimeraPersona(typeof idPrevio === 'number' && idPrevio === i + 1);
+            }
+        });
+        this._idActual = idPrevio;
+        this._camActual = camPrevia;
+        if (idPrevio === 0) this._mina3d.setNieblaOrbit();
+        else if (idPrevio === 't') this._mina3d.setNieblaTioFP();
+        else this._mina3d.setNieblaFP();
+
+        renderer.render(escena, this._camActual);
+    }
+
     // ────────────────────────────────────────────────────────────────────
     // CONTROL DE CÁMARA
     // ────────────────────────────────────────────────────────────────────
@@ -294,7 +374,7 @@ export class GestorCamaras {
         if (this._tio?.setVistaPrimeraPersona) {
             this._tio.setVistaPrimeraPersona(false);
         }
-        this._luzVisionTio.visible = false;
+        this._luzVisionTio.intensity = 0;
         this._linternaFP.grupo.visible = false;
 
         if (id === 0) {
@@ -308,7 +388,7 @@ export class GestorCamaras {
             if (this._tio?.setVistaPrimeraPersona) {
                 this._tio.setVistaPrimeraPersona(true);
             }
-            this._luzVisionTio.visible = true;
+            this._luzVisionTio.intensity = 1.15;
             if (!this._controlTio && this._tio) {
                 this._fpYaw = this._tio._targetYaw ?? this._tio._grupo?.rotation.y ?? 0;
                 this._fpPitch = 0;
@@ -374,7 +454,7 @@ export class GestorCamaras {
                 this._camActual = this._camCaptura;
                 this._controls.enabled = false;
                 this._linternaFP.grupo.visible = false;
-                this._luzVisionTio.visible = false;
+                this._luzVisionTio.intensity = 0;
                 this._mina3d.setNieblaTioFP();
                 if (this._tio?.setVistaPrimeraPersona) this._tio.setVistaPrimeraPersona(false);
             }

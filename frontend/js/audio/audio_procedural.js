@@ -59,6 +59,7 @@ export class AudioProcedural {
         this._caverna1Src          = null;
         this._caverna1Gain         = null;
         this._cavernaExtraSrc      = null;
+        this._victoriaSrc          = null;
         this._tSiguienteCaverna    = 6;
         this._colaCaverna3Pendiente = false;
         this._ultimoCavernaExtra   = '';
@@ -139,6 +140,12 @@ export class AudioProcedural {
         this._iniciarAmbienteCaverna();
         this._precargarAudios();
 
+        // Pre-generar curvas y ruidos usados en rugidos/jumpscares para evitar picos de CPU
+        this._curva90  = this._curvaDistorsion(90);
+        this._curva140 = this._curvaDistorsion(140);
+        this._bufRuidoRugido    = this._crearRuido(1.3);
+        this._bufRuidoJumpscare = this._crearRuido(0.5);
+
         // Aplicar escena actual inmediatamente
         this.setEscena(this._escena);
     }
@@ -178,6 +185,7 @@ export class AudioProcedural {
 
         // Control de caverna1.mp3 (bucle constante de partida) y sonidos intercalados
         if (escena === 'juego') {
+            this._detenerVictoria();
             this._iniciarCaverna1();
             if (this._caverna1Gain) {
                 this._caverna1Gain.gain.cancelScheduledValues(t);
@@ -199,6 +207,9 @@ export class AudioProcedural {
             this._detenerCaverna1();
             this._detenerCavernaExtra();
             this._colaCaverna3Pendiente = false;
+            if (escena === 'menu') {
+                this._detenerVictoria();
+            }
         }
     }
 
@@ -401,10 +412,15 @@ export class AudioProcedural {
     }
 
     /**
-     * Efecto: rugido del Tío (osciladores + ruido + distorsión + reverb).
+     * Efecto: rugido / alerta del Tío (usa caverna3.mp3 si está cargado).
      */
     rugidoTio() {
         if (!this._iniciado || !this._ctx) return;
+
+        if (this._reproducirBuffer('caverna3', 0.85, this._sfxGain, 0.25)) {
+            return;
+        }
+
         const ctx = this._ctx;
         const t   = ctx.currentTime;
 
@@ -423,10 +439,10 @@ export class AudioProcedural {
         modGain.connect(osc1.frequency);
 
         const distorsion = ctx.createWaveShaper();
-        distorsion.curve = this._curvaDistorsion(90);
+        distorsion.curve = this._curva90 || this._curvaDistorsion(90);
         distorsion.oversample = '2x';
 
-        const bufNoise = this._crearRuido(1.3);
+        const bufNoise = this._bufRuidoRugido || this._crearRuido(1.3);
         const srcNoise = ctx.createBufferSource();
         srcNoise.buffer = bufNoise;
 
@@ -486,7 +502,7 @@ export class AudioProcedural {
 
         // 2) Disonancia demoníaca saturada
         const dist = ctx.createWaveShaper();
-        dist.curve = this._curvaDistorsion(140);
+        dist.curve = this._curva140 || this._curvaDistorsion(140);
         dist.oversample = '2x';
 
         const lfo = ctx.createOscillator();
@@ -519,7 +535,7 @@ export class AudioProcedural {
         lfo.stop(t + 0.98);
 
         // 3) Estallido de aire / estridencia
-        const buf = this._crearRuido(0.5);
+        const buf = this._bufRuidoJumpscare || this._crearRuido(0.5);
         const src = ctx.createBufferSource();
         src.buffer = buf;
 
@@ -608,10 +624,21 @@ export class AudioProcedural {
     }
 
     /**
-     * Efecto: música breve de Victoria al terminar la expedición con éxito.
+     * Efecto: música de Victoria al terminar la expedición con éxito (usa victoria.mp3).
      */
     victoria() {
         if (!this._iniciado || !this._ctx) return;
+        this._detenerVictoria();
+
+        const src = this._reproducirBuffer('victoria', 0.85, this._sfxGain, 0.2);
+        if (src) {
+            this._victoriaSrc = src;
+            src.onended = () => {
+                if (this._victoriaSrc === src) this._victoriaSrc = null;
+            };
+            return;
+        }
+
         const ctx = this._ctx;
         const t   = ctx.currentTime;
 
@@ -718,6 +745,7 @@ export class AudioProcedural {
         if (!this._ctx) return;
         this._detenerCaverna1();
         this._detenerCavernaExtra();
+        this._detenerVictoria();
         this._nodosAmbiente.forEach(n => {
             try { n.stop(); } catch (_) {}
         });
@@ -896,7 +924,7 @@ export class AudioProcedural {
 
     _precargarAudios() {
         const nombres = [
-            'caverna1', 'caverna2', 'caverna3', 'caverna4', 'caverna5', 'jumpscare'
+            'caverna1', 'caverna2', 'caverna3', 'caverna4', 'caverna5', 'jumpscare', 'victoria'
         ];
         nombres.forEach(async (nombre) => {
             try {
@@ -983,6 +1011,12 @@ export class AudioProcedural {
         if (!this._cavernaExtraSrc) return;
         try { this._cavernaExtraSrc.stop(); } catch (_) {}
         this._cavernaExtraSrc = null;
+    }
+
+    _detenerVictoria() {
+        if (!this._victoriaSrc) return;
+        try { this._victoriaSrc.stop(); } catch (_) {}
+        this._victoriaSrc = null;
     }
 
     _tickCavernaExtras(dt) {

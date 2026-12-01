@@ -615,3 +615,55 @@ Mantener ambos modelos v2 para comparar comportamiento prudente (SARSA) vs arrie
 Ninguno.
 
 ---
+
+## [2026-11-30 09:04] Fase 9 — Fix dist_salida, shaping_potencial y action masking en GameSession
+
+**Hecho:**
+Corregido bug critico en backend/mina_env.py: _observar_minero usaba dist_bocamina (1,1) en vez de _dist_salida (22,22) e implementado _potencial_minero en step() cuando shaping_potencial=True. Anadido _seleccionar_con_mascara determinista (con import random y self._rng) en backend/game_session.py para evitar bucles de linterna y soltar carga sin peligro. 61/61 pass en test_env.py + test_server.py (35.19s).
+
+**Decisiones registradas:**
+Los cerebros antiguos fueron entrenados con el bug de dist_bocamina=(1,1), por lo que requieren un nuevo entrenamiento corto sobre MinaEnv corregido para escapar con botin en Modo Observador/Duelo.
+
+**Pendiente:**
+Opcional: entrenar un cerebro SARSA rapido sobre el entorno corregido.
+
+---
+
+## [2026-11-30 10:12] Fase 9 — Ajuste velocidad Supay y jumpscare de captura
+
+**Hecho:**
+En backend/tio_fsm.py el Supay en patrulla avanza 1 de cada 2 turnos (30/30 test_env.py PASS). En frontend/js/actors/tio_rig.js: DUR_CAPTURA ampliado a 3.8s, acercamiento de camara limitado a ePos = e*0.72 (sin meterse al cuerpo), FOV maximo 92, y apertura progresiva de mandibula hasta 0.85 rad (~48 grados) al acercarse a la boca.
+
+**Decisiones registradas:**
+Se mantiene el levantamiento y mirada hacia la boca abierta (_vB) deteniendo la camara justo delante.
+
+**Pendiente:**
+Probar captura en el navegador.
+
+---
+
+## [2026-11-30 11:39] Fase 9 — Reparto de rutas y anti-ping-pong en mineros IA
+
+**Hecho:**
+Actualizado backend/mina_env.py (_mas_cercano con rango=minero.id para separar M1/M2/M3 por vetas distintas) y backend/game_session.py (deteccion de oscilacion A->B->A o atasco A==A==A y mascara de capacidad llena en _seleccionar_con_mascara). Verificado pytest (77 passed). Sin subir a GitHub aun por indicacion del usuario.
+
+**Decisiones registradas:**
+Romper bucles de oscilacion bloqueando temporalmente la accion repetida para elegir la segunda mejor de la Tabla Q del propio cerebro.
+
+**Pendiente:**
+Subir a GitHub cuando el usuario lo indique.
+
+---
+
+## [2026-11-30 19:15] Fase 9 — Recompensas mejoradas, q_maestro_v3 y correccion de mascara
+
+**Hecho:**
+Ajustadas recompensas en config.py (ESCAPAR_CON_MINERAL_BASE=160, PLATA=50, ORO=110, TURNO_NORMAL=-0.4, OFRENDAR=2.0) y shaping hacia salida con botin en mina_env.py (revertido rango=minero.id tras medir que degradaba SARSA). Corregido game_session.py para nunca bloquear RUMBO_BOCAMINA en anti-ping-pong y enfriamiento de 6 decisiones para linterna. Entrenado q_maestro_v3 (escape con botin plata=9 oro=6 en 20 partidas). Verificado pytest (77 passed).
+
+**Decisiones registradas:**
+Mantener rango=0 en _mas_cercano para preservar estacionariedad del entrenamiento RL y nunca bloquear RUMBO_BOCAMINA al romper bucles.
+
+**Pendiente:**
+Confirmar con el usuario si subimos a GitHub o entrenamos sarsa_maestro_v4 con rango=0.
+
+---

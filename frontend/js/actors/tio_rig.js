@@ -46,7 +46,7 @@ const N_COLA = 5;
 // ── Duraciones de estados visuales (s) ────────────────────────────────────
 const DUR_RUGIDO    = 1.8;
 const DUR_EMBESTIDA = 1.0;
-const DUR_CAPTURA   = 2.8;
+const DUR_CAPTURA   = 3.8;
 // Fases del jump scare de captura (fracción 0..1 de DUR_CAPTURA)
 const FASES_CAP = [[0.0, 'alcance'], [0.18, 'agarre'], [0.30, 'alzar'], [0.60, 'mordida'], [0.74, 'masticar']];
 
@@ -1123,7 +1123,11 @@ export class TioRig {
      */
     actualizarDesdeFrame(tio, tickMs) {
         this._grupo.visible = true;
-        if (this._tCaptura > 0) return;   // durante el jump scare El Tío no se mueve ni cambia de pose
+        if (this._tCaptura > 0) {
+            // Guardar el último frame recibido para reanudar la caminata apenas termine el jumpscare
+            this._framePendiente = { tio, tickMs };
+            return;
+        }
 
         const { x, z } = celdaAPos(tio.fila, tio.col);
         let embestidaInferida = false;
@@ -1222,16 +1226,17 @@ export class TioRig {
         this._grupo.updateMatrixWorld(true);
         this._cabeza.getWorldPosition(this._vA);
         this._bocaRef.getWorldPosition(this._vB);
-        const a = _seg(u, 0.30, 0.66);
+        const a = _seg(u, 0.30, 0.72);
         const e = a * a;                                   // aceleración: la cara se abalanza
+        const ePos = e * 0.72;                             // se detiene frente a la boca sin meterse al cuerpo
         o.activa = true;
-        o.x = _lerp(this._camIni.x, this._vB.x, e);
-        o.y = _lerp(this._camIni.y, this._vB.y + 0.04, e);
-        o.z = _lerp(this._camIni.z, this._vB.z, e);
+        o.x = _lerp(this._camIni.x, this._vB.x, ePos);
+        o.y = _lerp(this._camIni.y, this._vB.y + 0.04, ePos);
+        o.z = _lerp(this._camIni.z, this._vB.z, ePos);
         o.tx = _lerp(this._vA.x, this._vB.x, e);
         o.ty = _lerp(this._vA.y, this._vB.y, e);
         o.tz = _lerp(this._vA.z, this._vB.z, e);
-        o.fov = _lerp(65, 105, e);                         // efecto de zoom violento
+        o.fov = _lerp(65, 92, e);                          // efecto de zoom sin deformar en exceso
         o.shake = 0.15 + 0.85 * _seg(u, 0.0, 0.62) * (1 - _seg(u, 0.85, 1.0));
         o.flash = _seg(u, 0.58, 0.62) * (1 - _seg(u, 0.62, 0.74));
         o.fade = _seg(u, 0.86, 1.0);
@@ -1257,8 +1262,14 @@ export class TioRig {
         this._humo.puntos.visible = true;
         this._brasas.puntos.visible = true;
 
+        const estabaEnCaptura = this._tCaptura > 0;
         this._tickInterpolacion(dt);
         this._tickAnimacion(dt);
+        if (estabaEnCaptura && this._tCaptura <= 0 && this._framePendiente) {
+            const p = this._framePendiente;
+            this._framePendiente = null;
+            this.actualizarDesdeFrame(p.tio, p.tickMs);
+        }
         this._tickParticulas(dt);
     }
 
@@ -1463,7 +1474,8 @@ export class TioRig {
         const temblor = rug > 0 ? Math.sin(t * 60) * 0.02 * rug : 0;
         this._cabeza.rotation.x = this._pCabX - this._pTorso * 0.6 + temblor;
         this._cabeza.rotation.y = this._pCabY;
-        this._mandibula.rotation.x = this._pMand;
+        const aperturaCap = capU >= 0 ? _seg(capU, 0.20, 0.65) * 0.85 : 0;
+        this._mandibula.rotation.x = Math.max(this._pMand, aperturaCap);
 
         // ── Cola serpenteante con aguijón ─────────────────────────────────
         for (let i = 0; i < N_COLA; i++) {

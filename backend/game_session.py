@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -269,6 +270,7 @@ class GameSession:
         self._terminado  = False
         self._velocidad  = max(0.5, min(8.0, cfg.speed))
         self._buffer     = EntradaHumano()
+        self._rng        = random.Random(cfg.seed)
 
         # Cola de frames para el WebSocket (el servidor suscribe aquí)
         self.frame_queue: asyncio.Queue[dict] = asyncio.Queue(maxsize=16)
@@ -278,6 +280,12 @@ class GameSession:
         self._agentes: dict[str, TabularRLAgent | None] = {}
         # Mapeo nombre → brain_id para el frame
         self._brain_ids: dict[str, str] = {}
+        # Historial de última acción y posiciones recientes por minero (evita bucles/ping-pong)
+        self._ultima_accion_ia: dict[int, int] = {}
+        self._historial_pos: dict[int, list[tuple[int, int]]] = {}
+        self._bloqueadas_bucle: dict[int, set[int]] = {}
+        self._celdas_bucle: dict[int, set[tuple[int, int]]] = {}
+        self._linterna_cd_ia: dict[int, int] = {}
 
     # ------------------------------------------------------------------
     # API pública para el servidor WebSocket
@@ -375,12 +383,93 @@ class GameSession:
                 eps_base = max(0.0, min(1.0, self.cfg.epsilon))
                 eps = min(0.45, eps_base + 0.04 * mid) if eps_base > 0 else 0.0
                 if cerebro is not None:
-                    s = env.encode_state(minero)
-                    acciones[mid] = cerebro.seleccionar_accion(s, epsilon=eps)
+                    acciones[mid] = self._seleccionar_con_mascara(env, minero, cerebro, eps)
                 else:
                     acciones[mid] = int(Accion.RUMBO_BOCAMINA)
 
         return acciones
+
+    def _seleccionar_con_mascara(
+        self,
+        env: MinaEnv,
+        minero: Any,
+        cerebro: TabularRLAgent,
+        epsilon: float,
+    ) -> int:
+        """Elige acción usando la Tabla Q del cerebro, enmascarando acciones imposibles o bucles."""
+        import numpy as np
+        from backend.config import CAPACIDAD_MAX, Celda
+        obs = env._observar_minero(minero)
+        q_row = cerebro.Q[obs["estado_idx"]].copy()
+
+        # Registrar posición para detectar oscilación A -> B -> A o atasco A == A == A
+        hist = self._historial_pos.setdefault(minero.id, [])
+        pos_actual = (minero.fila, minero.col)
+        hist.append(pos_actual)
+        if len(hist) > 4:
+            hist.pop(0)
+
+        celdas_bucle = self._celdas_bucle.get(minero.id)
+        if celdas_bucle and pos_actual not in celdas_bucle:
+            self._bloqueadas_bucle.pop(minero.id, None)
+            self._celdas_bucle.pop(minero.id, None)
+
+        en_ping_pong = (
+            len(hist) == 4
+            and hist[-1] == hist[-3]
+            and hist[-2] == hist[-4]
+            and hist[-1] != hist[-2]
+        )
+        atascado = len(hist) >= 3 and hist[-1] == hist[-2] == hist[-3]
+
+        # Enmascarar acciones imposibles o sin sentido en el estado actual
+        vetas = env.vetas_disponibles if hasattr(env, "vetas_disponibles") else getattr(env, "_vetas_disponibles", {})
+        sin_espacio = minero.peso >= CAPACIDAD_MAX
+        if sin_espacio or not any(t == int(Celda.PLATA) for t in vetas.values()):
+            q_row[int(Accion.RUMBO_PLATA)] = -1e9
+        if sin_espacio or not any(t == int(Celda.ORO) for t in vetas.values()):
+            q_row[int(Accion.RUMBO_ORO)] = -1e9
+        if obs["altar_cerca"] == 0 or obs["ofrenda_activa"] == 1:
+            q_row[int(Accion.OFRENDAR)] = -1e9
+        if minero.peso == 0 or obs["dist_tio"] < 3:
+            q_row[int(Accion.SOLTAR_CARGA)] = -1e9
+        if self._linterna_cd_ia.get(minero.id, 0) > 0:
+            self._linterna_cd_ia[minero.id] -= 1
+            q_row[int(Accion.APAGAR_LINTERNA)] = -1e9
+        elif self._ultima_accion_ia.get(minero.id) == int(Accion.APAGAR_LINTERNA):
+            q_row[int(Accion.APAGAR_LINTERNA)] = -1e9
+
+        # No ir al altar si ya hay ofrenda vigente (evita perder turnos dando vueltas al altar)
+        if obs["ofrenda_activa"] == 1:
+            q_row[int(Accion.RUMBO_ALTAR)] = -1e9
+
+        # Si está en bucle A->B->A o atascado, acumular acción bloqueada hasta salir de esas celdas
+        # (nunca bloquear RUMBO_BOCAMINA para no impedirles escapar por la salida)
+        ult = self._ultima_accion_ia.get(minero.id)
+        if (en_ping_pong or atascado) and ult is not None and ult != int(Accion.RUMBO_BOCAMINA):
+            bloq = self._bloqueadas_bucle.setdefault(minero.id, set())
+            bloq.add(ult)
+            self._celdas_bucle[minero.id] = {hist[-1], hist[-2]}
+            hist.clear()
+            hist.append(pos_actual)
+
+        for a_bloq in self._bloqueadas_bucle.get(minero.id, ()):
+            q_row[a_bloq] = -1e9
+
+        validas = [i for i in range(len(q_row)) if q_row[i] > -1e8]
+        if not validas:
+            accion = int(Accion.RUMBO_BOCAMINA)
+        elif epsilon > 0 and self._rng.random() < epsilon:
+            accion = int(self._rng.choice(validas))
+        else:
+            max_q = float(np.max(q_row))
+            mejores = [i for i in validas if float(q_row[i]) == max_q]
+            accion = int(mejores[0]) if len(mejores) == 1 else int(self._rng.choice(mejores))
+
+        if accion == int(Accion.APAGAR_LINTERNA):
+            self._linterna_cd_ia[minero.id] = 6
+        self._ultima_accion_ia[minero.id] = accion
+        return accion
 
     def _consumir_cmd_tio(self) -> dict | None:
         """Consume y devuelve el comando del Supay humano (IDLE si no pulsó tecla)."""

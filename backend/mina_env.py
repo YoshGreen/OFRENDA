@@ -209,6 +209,7 @@ class MinaEnv:
 
         self._rng: random.Random = random.Random(seed)
         self._mapa: MapaInfo | None = None
+        self._dist_salida: np.ndarray | None = None
         self._mineros: dict[int, EstadoMinero] = {}
         self._turno: int = 0
         self._ofrenda_turnos: int = 0
@@ -244,6 +245,11 @@ class MinaEnv:
             self._salida = self._salida_cfg
         else:
             self._salida = self._mapa.bocamina
+
+        if self._salida == self._mapa.bocamina:
+            self._dist_salida = self._mapa.dist_bocamina
+        else:
+            self._dist_salida = bfs_distancia(grid, self._salida)
 
         self._vetas_disponibles = {}
         for pos in self._mapa.plata:
@@ -304,6 +310,12 @@ class MinaEnv:
         grid = self._mapa.grid
         recompensas: dict[int, float] = {mid: 0.0 for mid in self._mineros}
         eventos: list[str] = []
+
+        phi_antes: dict[int, float] = {}
+        if self._shaping:
+            for mid, m in self._mineros.items():
+                if m.activo():
+                    phi_antes[mid] = self._potencial_minero(m)
 
         # ----------------------------------------------------------------
         # Paso 2: Ejecutar acciones de mineros listos (cooldown == 0)
@@ -427,6 +439,20 @@ class MinaEnv:
                 recompensas[mid] += Recompensa.TURNO_NORMAL
                 minero.r_acumulada += Recompensa.TURNO_NORMAL
 
+        # Reward shaping potencial (solo si shaping_potencial=True)
+        if self._shaping:
+            for mid, phi_0 in phi_antes.items():
+                m = self._mineros[mid]
+                if m.escapado:
+                    phi_1 = 24.0 if (m.plata > 0 or m.oro > 0) else 0.0
+                elif not m.vivo:
+                    phi_1 = 0.0
+                else:
+                    phi_1 = self._potencial_minero(m)
+                r_shape = 0.95 * phi_1 - phi_0
+                recompensas[mid] += r_shape
+                m.r_acumulada += r_shape
+
         # Verificar fin de episodio
         todos_salieron = all(
             not m.vivo or m.escapado for m in self._mineros.values()
@@ -519,9 +545,10 @@ class MinaEnv:
         else:
             dist_tio_bin = 3
 
-        # tio_lado
-        d_boc_yo  = int(self._mapa.dist_bocamina[minero.fila, minero.col])
-        d_boc_tio = int(self._mapa.dist_bocamina[self._tio.fila, self._tio.col])
+        # tio_lado y distancia a la salida real (self._salida)
+        dist_sal = self._dist_salida if self._dist_salida is not None else self._mapa.dist_bocamina
+        d_boc_yo  = int(dist_sal[minero.fila, minero.col])
+        d_boc_tio = int(dist_sal[self._tio.fila, self._tio.col])
         delta = d_boc_tio - d_boc_yo
         if delta > 2:
             tio_lado = 0
@@ -780,21 +807,22 @@ class MinaEnv:
         self,
         pos: tuple[int, int],
         candidatos: list[tuple[int, int]],
+        rango: int = 0,
     ) -> tuple[int, int] | None:
         assert self._mapa is not None
         if not candidatos:
             return None
         dist_arr = bfs_distancia(self._mapa.grid, pos)
-        mejor: tuple[int, int] | None = None
-        mejor_dist = int(1e9)
+        alcanzables: list[tuple[int, tuple[int, int]]] = []
         for cand in candidatos:
             d = int(dist_arr[cand[0], cand[1]])
-            if d == -1:
-                continue
-            if d < mejor_dist or (d == mejor_dist and cand < mejor):
-                mejor = cand
-                mejor_dist = d
-        return mejor
+            if d >= 0:
+                alcanzables.append((d, cand))
+        if not alcanzables:
+            return None
+        alcanzables.sort(key=lambda item: (item[0], item[1]))
+        idx = min(max(0, rango), len(alcanzables) - 1)
+        return alcanzables[idx][1]
 
     # ------------------------------------------------------------------
     # Acciones especiales
@@ -928,6 +956,14 @@ class MinaEnv:
         recompensas[mid] += Recompensa.SIN_BATERIA
         minero.r_acumulada += Recompensa.SIN_BATERIA
         eventos.append(f"sin_batería:{mid}")
+
+    def _potencial_minero(self, minero: EstadoMinero) -> float:
+        """Función potencial Φ(s) para guiar hacia la salida cuando lleva botín."""
+        dist_sal = self._dist_salida if self._dist_salida is not None else self._mapa.dist_bocamina
+        d = max(0, int(dist_sal[minero.fila, minero.col]))
+        if minero.plata > 0 or minero.oro > 0:
+            return max(0.0, 45.0 - float(d)) * 1.4
+        return 0.0
 
     # ------------------------------------------------------------------
     # Utilidades estáticas

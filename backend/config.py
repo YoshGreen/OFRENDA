@@ -128,16 +128,16 @@ BATERIA_LINTERNA_FACTOR: float = 0.5  # apagada → gasta la mitad
 # Recompensas RL (§2.6)
 # ---------------------------------------------------------------------------
 class Recompensa:
-    ESCAPAR_CON_MINERAL_BASE: float = 50.0
-    ESCAPAR_CON_PLATA_UNIT: float = 30.0
-    ESCAPAR_CON_ORO_UNIT: float = 70.0
+    ESCAPAR_CON_MINERAL_BASE: float = 160.0
+    ESCAPAR_CON_PLATA_UNIT: float = 50.0
+    ESCAPAR_CON_ORO_UNIT: float = 110.0
     ESCAPAR_VACIO: float = -35.0
-    PICAR_PLATA: float = 4.0
-    PICAR_ORO: float = 8.0
+    PICAR_PLATA: float = 8.0
+    PICAR_ORO: float = 16.0
     RECOGER_SOLTADO: float = 0.0
-    TURNO_NORMAL: float = -1.0
+    TURNO_NORMAL: float = -0.4
     ACCION_INVALIDA: float = -4.0
-    OFRENDAR: float = -6.0
+    OFRENDAR: float = 2.0
     APAGAR_LINTERNA: float = -2.0
     SOLTAR_CARGA: float = -25.0
     RECARGAR: float = 5.0
@@ -156,14 +156,14 @@ class EstadoTio(IntEnum):
 
 
 TIO_VELOCIDAD: int = 1              # casillas/turno base
-TIO_ALERTA_TURNOS: int = 6          # turnos máximos en celda de alerta
-TIO_PERSECUCION_PERDIDA: int = 8    # turnos sin ver → vuelve a patrullar
-TIO_VER_DISTANCIA: int = 4          # distancia visión con linterna
-TIO_VER_DISTANCIA_OFRENDA: int = 2  # con ofrenda activa
-TIO_QUIETO_PROB: float = 0.32       # prob de quedarse quieto en patrulla
-TIO_PASO_COOLDOWN_PATRULLA: int = 1 # turnos de pausa tras cada paso en patrulla
-TIO_PASO_PAUSA_PERSECUCION: int = 2 # da N pasos y descansa 1 turno al acechar/perseguir
-TIO_LINTERNA_APAGADA_DETECCION: float = 0.2  # factor detección sin linterna
+TIO_ALERTA_TURNOS: int = 3          # turnos máximos en celda de alerta
+TIO_PERSECUCION_PERDIDA: int = 3    # turnos sin ver → vuelve a patrullar
+TIO_VER_DISTANCIA: int = 3          # distancia visión con linterna
+TIO_VER_DISTANCIA_OFRENDA: int = 1  # con ofrenda activa
+TIO_QUIETO_PROB: float = 0.15       # prob de quedarse quieto en patrulla (explora más)
+TIO_PASO_COOLDOWN_PATRULLA: int = 2 # turnos de pausa tras cada paso en patrulla
+TIO_PASO_PAUSA_PERSECUCION: int = 1 # da N pasos y descansa 1 turno al acechar/perseguir
+TIO_LINTERNA_APAGADA_DETECCION: float = 0.1  # factor detección sin linterna
 TIO_FILA_ZONA_MEDIA: int = 8        # empieza zona media en fila 8
 TIO_POSICION_INICIAL: tuple[int, int] = (17, 10)   # zona profunda
 

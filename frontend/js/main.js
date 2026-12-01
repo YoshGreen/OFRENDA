@@ -60,6 +60,8 @@ let gestorAnim = null;
 let ultimoFrame = null;
 /** Modo de partida actual: 'observer' | 'human' | 'tio' */
 let modoPartida = 'observer';
+/** Última configuración usada para iniciar partida (para el botón Repetir) */
+let _ultimaConfigSesion = null;
 /** Tick_ms actual (de cfg, o 450 por defecto) */
 let tickMs = 450;
 /** Pausa activa */
@@ -340,6 +342,7 @@ function _onResize() {
  * @param {Object} configSesion
  */
 async function startGame(configSesion) {
+    _ultimaConfigSesion = { ...configSesion };
     modoPartida = configSesion.modo || 'observer';
     enPausa = false;
     _frameFinPendiente = null;
@@ -355,10 +358,24 @@ async function startGame(configSesion) {
     const numMineros = (modoPartida === 'duel') ? 4 : (configSesion.num_mineros || 1);
 
     mostrarPantalla('pantalla-partida');
+    // Ceder 1 frame para que el navegador pinte la pantalla antes de compilar la escena 3D
+    await new Promise(resolve => requestAnimationFrame(resolve));
 
     // Inicializar gráficos
     initRenderer();
     buildWorld(numMineros);
+
+    // Seleccionar cámara inicial antes de precompilar y arrancar ticks
+    if (gestorCams) {
+        gestorCams.setModoControl(modoPartida === 'human', modoPartida === 'tio');
+        if (modoPartida === 'human') {
+            gestorCams.setCamara(1);
+            gestorCams.setYawInicialFP(Math.PI); // mirar al Sur (+Z) hacia el pasillo abierto desde Bocamina
+        }
+        else if (modoPartida === 'tio') gestorCams.setCamara('t');
+        else gestorCams.setCamara(0);
+        gestorCams.precompilar();
+    }
 
     // Conectar WS y arrancar partida
     net.connect(_onFrame, _onClose);
@@ -387,17 +404,6 @@ async function startGame(configSesion) {
         epsilon:     configSesion.epsilon ?? 0.08,
         replay_path: configSesion.replay_path || null,
     });
-
-    // Seleccionar cámara inicial según modo
-    if (gestorCams) {
-        gestorCams.setModoControl(modoPartida === 'human', modoPartida === 'tio');
-        if (modoPartida === 'human') {
-            gestorCams.setCamara(1);
-            gestorCams.setYawInicialFP(Math.PI); // mirar al Sur (+Z) hacia el pasillo abierto desde Bocamina
-        }
-        else if (modoPartida === 'tio') gestorCams.setCamara('t');
-        else gestorCams.setCamara(0);
-    }
 
     _configurarControlesTactiles(numMineros);
 
@@ -1395,7 +1401,13 @@ function _inicializarMenu() {
     _on('btn-opciones-pausa', 'click', () => mostrarPantalla('pantalla-opciones'));
 
     // ── Informe ──────────────────────────────────────────────────────────
-    _on('btn-repetir',     'click', () => mostrarPantalla('pantalla-modos'));
+    _on('btn-repetir',     'click', () => {
+        if (_ultimaConfigSesion) {
+            startGame({ ..._ultimaConfigSesion });
+        } else {
+            mostrarPantalla('pantalla-modos');
+        }
+    });
     _on('btn-cambiar-modo','click', () => mostrarPantalla('pantalla-modos'));
     _on('btn-volver-menu', 'click', () => mostrarPantalla('pantalla-menu'));
 

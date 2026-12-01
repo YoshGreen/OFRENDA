@@ -94,6 +94,7 @@ class TioFSM:
         self._paso_cd: int = 0                      # turnos de pausa entre pasos
         self._pasos_seguidos: int = 0
         self._grid: np.ndarray | None = None
+        self._turno_fsm: int = 0
 
     # ------------------------------------------------------------------
     # API principal
@@ -134,6 +135,7 @@ class TioFSM:
         assert self._grid is not None, "Llama reset() antes de step()"
         grid = self._grid
         eventos: list[str] = []
+        self._turno_fsm += 1
 
         # Decrementar cooldown de embestida
         if self.charge_cd > 0:
@@ -207,10 +209,10 @@ class TioFSM:
                 destino = (objetivo["fila"], objetivo["col"])
                 dist_a_obj = self._distancia_bfs(grid, (self.fila, self.col), destino)
 
-                # Embestida: dist ≤ 3, cooldown = 0, sin ofrenda
+                # Embestida: dist ≤ 2, cooldown = 0, sin ofrenda
                 puede_embestir = (
                     dist_a_obj is not None
-                    and dist_a_obj <= 3
+                    and dist_a_obj <= 2
                     and self.charge_cd == 0
                     and not ofrenda_activa
                 )
